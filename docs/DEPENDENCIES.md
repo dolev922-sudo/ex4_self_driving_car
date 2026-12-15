@@ -18,8 +18,8 @@ Checked against pypi.org on 2026-12-15 (Windows `win_amd64` / pure-Python wheel 
 | cvxpy | 1.9.4 | ≥3.11 | cp311–cp314 | (optional MPC prototyping) | optional |
 | **pybullet** | 3.2.7 | – | **none for any 3.2.x release** (sdist only) | optional 3D | optional (conda-forge) |
 
-Decision proposal: **Python 3.12 (64-bit)** on Windows — newest version satisfied by all
-core wheels (numpy/scipy ≥3.12, PyAV abi3 cp312) with mature torch support.
+Decision (D-002, revised): use the owner's installed **Python 3.13.14** — all core wheels
+exist for cp313 or abi3; Python 3.12 is the fallback.
 Versions will be pinned in `pyproject.toml` (+ lock file) in M1 after an install test
 on the target laptop, not blindly to "latest".
 

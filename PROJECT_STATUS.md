@@ -30,7 +30,12 @@ successfully in the container. No product code exists yet.
   Planned: owner measures road width once with a ruler (single most important number).
 - Q3 videos are on the owner's laptop: `C:\Users\dolev\OneDrive\Documents\...\ex4`
   (not reachable from the cloud session; transfer method pending, see Q10).
-- Q4–Q10: clarification requested / pending.
+- Q4 geometry unit confirmed: millimetres (car ≈ 6.5 cm long).
+- Q5 steering trim: pending (owner to look for a trim control in the phone app).
+- Q6 Windows Python: 3.13.14 → D-002 revised.
+- Q7/Q9 phone: no phone; desktop browser is the race UI → D-011.
+- Q10 hardware workflow: owner will run Claude Code locally on the laptop (Claude Desktop).
+  Requires the commits to be on GitHub so the laptop can clone them.
 
 ## Questions for the owner (blocking items marked ★)
 

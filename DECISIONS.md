@@ -9,9 +9,11 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   (verified on pypi.org) ⇒ Build Tools or conda needed. PyBullet stays an optional backend.
   See `docs/SIMULATOR_REVIEW.md`.
 
-## D-002 · 2026-12-15 · Proposed — Python 3.12 64-bit on Windows
-- Alternatives: 3.11 (numpy/scipy latest need ≥3.12), 3.13 (PyAV abi3 fine, check torch CUDA wheel).
-- Rationale: intersection of wheel availability (see `docs/DEPENDENCIES.md`).
+## D-002 · 2026-12-15 · Revised — Use the installed Python 3.13 (owner has 3.13.14)
+- PyPI shows Windows wheels for cp313 for numpy, scipy, torch, osqp, cvxpy; PyAV and
+  OpenCV ship abi3 wheels usable on 3.13. Avoids a second Python install (KISS).
+- To verify in M1: actual `pip install` on the laptop, incl. a torch CUDA wheel for cp313.
+- Fallback: Python 3.12 if any wheel fails.
 
 ## D-003 · 2026-12-15 · Proposed — Normalized command interface
 - Steering ∈ [−1, 1] (positive = right), throttle ∈ [0, 1]. Raw bytes only in `hardware/`
@@ -39,6 +41,11 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 
 ## D-008 · 2026-12-15 · Proposed — Package name `racelab`, src-layout
 - Instead of `src/core/...` imported as `src.core`.
+
+## D-011 · 2026-12-15 · Accepted (owner) — Desktop browser is the primary race UI
+- No phone link during races. The web app stays responsive/mobile-friendly (assignment
+  requirement 2), demonstrable on a phone when networking allows; desktop browser on the
+  laptop is the supported race path. Networking options for phones deferred.
 
 ## D-009 · 2026-12-15 · Proposed — Large files not in Git
 - Videos, datasets, checkpoints in ignored folders; reference videos optionally via Git LFS

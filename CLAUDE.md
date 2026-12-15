@@ -25,7 +25,9 @@ docs, commits, UI in English.
 
 ## Environment notes
 - Cloud dev sessions are Linux containers without the car or GPU. Target: Windows 11,
-  i9-13900HX, RTX 4070 8 GB, 16 GB RAM. Planned Python 3.12.
+  i9-13900HX, RTX 4070 8 GB, 16 GB RAM. Owner's Python: 3.13.14 (fallback 3.12).
+- Local sessions (on the owner's laptop) are where hardware tests, the videos
+  (OneDrive `...\ex4` folder) and the GPU are available.
 - Instructor reference: https://github.com/naomital/my-car-control (commit e1d820c).
 
 ## Commands (will grow)

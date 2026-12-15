@@ -22,7 +22,8 @@ Last updated: 2026-12-15 (Milestone 0).
 
 ## 2. Geometry (preliminary, mm → stored internally in m)
 
-All values below are **PROVISIONAL** until the owner confirms the ×10 unit correction.
+Unit (mm) confirmed by the owner on 2026-12-15 (car length ≈ 6.5 cm) → **VERIFIED-USER**
+(owner measurements, not re-measured by us; precision unknown).
 
 | Quantity | Value | SI |
 |---|---|---|
