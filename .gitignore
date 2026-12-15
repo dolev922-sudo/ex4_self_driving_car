@@ -1,0 +1,28 @@
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.env
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Large / generated data (keep folder READMEs)
+datasets/*
+models/*
+recordings/*
+experiments/*
+references/videos/*
+references/media/*
+!*/README.md
+*.mp4
+*.avi
+*.mkv
+*.pth
+*.pt
+*.onnx
+*.ckpt
+
+# Local machine config
+configs/local*.yaml

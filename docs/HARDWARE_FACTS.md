@@ -1,0 +1,127 @@
+# Hardware Fact & Assumption Register
+
+Status legend:
+
+| Tag | Meaning |
+|---|---|
+| **VERIFIED-CODE** | Read directly from source code / file metadata in this session |
+| **VERIFIED-USER** | Observed physically by the project owner (reported, not re-measured by us) |
+| **MANUFACTURER** | Manufacturer manual / packaging claim (not measured) |
+| **PROVISIONAL** | Approximate observation; must not be used as a hard limit |
+| **ASSUMPTION** | Unverified working hypothesis |
+| **UNKNOWN** | Must be measured (see Calibration plan) |
+
+Last updated: 2026-12-15 (Milestone 0).
+
+## 1. Vehicle identity
+
+| Item | Value | Status | Notes |
+|---|---|---|---|
+| Model (owner's car) | WLToys XK 6401 Micro FPV Car | VERIFIED-USER | Not yet confirmed by photo in repo |
+| Instructor reference car | "Tech FPV Car" (generic packaging) | VERIFIED-CODE | `assets/fpv_car_box.jpg` in instructor repo. Same protocol family is *assumed*; supported by owner's report that the instructor app drives the owner's car |
+
+## 2. Geometry (preliminary, mm → stored internally in m)
+
+Unit (mm) confirmed by the owner on 2026-12-15 (car length ≈ 6.5 cm) → **VERIFIED-USER**
+(owner measurements, not re-measured by us; precision unknown).
+
+| Quantity | Value | SI |
+|---|---|---|
+| Length | 65.6 mm | 0.0656 m |
+| Width | 31.6 mm | 0.0316 m |
+| Wheelbase | 41.6 mm | 0.0416 m |
+| Front wheel diameter | 9.0 mm | 0.0090 m |
+| Rear wheel diameter | 10.8 mm | 0.0108 m |
+| Camera lens height | 32.0 mm | 0.0320 m |
+| Lens behind front-most point | 16.5 mm | 0.0165 m |
+| Front/rear track width, mass, CoM | — | UNKNOWN |
+
+Sanity note: a 41.6 mm wheelbase with ~20° steering gives a minimum turning radius
+R = L / tan(δ) ≈ 0.0416 / tan(20°) ≈ 0.11 m (kinematic, no slip). This is a
+plausibility check only, not a measurement.
+
+## 3. Camera / video
+
+| Item | Value | Status |
+|---|---|---|
+| Live stream | 1280×720, H.265, 20 FPS nominal | MANUFACTURER |
+| App recording | 1920×1080, H.264 MP4, 25 FPS | MANUFACTURER |
+| FOV | 120° (axis unspecified) | MANUFACTURER |
+| RTSP URL | `rtsp://172.16.11.1/live/ch00_1` | VERIFIED-CODE + VERIFIED-USER (opened via OpenCV) |
+| Instructor sample video `20260629103348.mp4` | H.264 High, 1920×1080, yuv420p, 60.14 s, 1505 frames, avg 25.02 FPS, **variable frame timing** (frame Δt mean 40.0 ms, σ 24.4 ms, min 5 ms, max 156 ms); `com.android.version=14` tag → recorded through the phone app | VERIFIED-CODE (ffprobe, this session) |
+| Sample video content | Lab floor, furniture; **no race track visible** → useful for camera geometry/distortion, not lane perception | VERIFIED (visual inspection of 12 frames) |
+| Visible barrel distortion; horizon ≈ 55% of image height from the top | | PROVISIONAL (visual) |
+| Intrinsics, distortion, pitch/roll/yaw | — | UNKNOWN |
+| Camera-to-display latency ≈ 1.06 s with instructor code | | PROVISIONAL (stopwatch) |
+
+Implication: CSV "at original frame rate" must use **per-frame timestamps (PTS)**, not
+`frame_index / 25`, because recordings are variable-frame-rate.
+
+## 4. Control protocol (from `beginner_car_control.py`, instructor repo commit `e1d820c`, file sha256 `6bc3dbed…b117`)
+
+| Item | Value | Status |
+|---|---|---|
+| Transport | UDP, to 172.16.11.1:23458, no reply expected | VERIFIED-CODE |
+| Packet | 16 bytes, template `ca 47 d5 00 00 00 00 00 66 80 80 80 00 00 80 99` | VERIFIED-CODE |
+| Byte 9 | steering (0–255) | VERIFIED-CODE |
+| Byte 10 | throttle (0–255), 0x80 = stop, >0x80 forward, <0x80 backward (code comment says "or vice versa — verify") | VERIFIED-CODE (direction: VERIFIED-USER that 138 drives) |
+| Byte 14 | checksum = XOR(byte9, byte10, byte11) | VERIFIED-CODE; template consistent (0x80^0x80^0x80 = 0x80) |
+| Bytes 0–7 (`ca 47 d5 00…`) | meaning unknown (header/session id?) | UNKNOWN |
+| Bytes 8 / 15 (`0x66` … `0x99`) | look like the start/end markers of the common "0x66…0x99" toy-drone/car control frame | ASSUMPTION |
+| Byte 11 (0x80) | unused third channel (yaw/aux?) — included in checksum | ASSUMPTION |
+| Bytes 12–13 | flags (0x00) — in the common 0x66 frame, flags are also XORed into the checksum; currently 0 so both formulas agree | ASSUMPTION |
+| Instructor ranges | steering clamp 0x40–0xC0 (64–192), step 4; throttle fwd 0x8A (138), back 0x76 (118) | VERIFIED-CODE (software clamps, **not** mechanical limits) |
+| Heartbeat | ~20 Hz, but sent **inside the video loop** → it stalls whenever `cap.read()`/`imshow` stalls | VERIFIED-CODE (design flaw we will fix) |
+| Initialisation | none; RTSP stream is opened **before** the first UDP packet | VERIFIED-CODE |
+| Shutdown | 10× (center, stop) at 50 ms | VERIFIED-CODE |
+| Firmware failsafe on packet loss | — | UNKNOWN (must test on a stand) |
+
+Worked checksum examples (computed this session): steer 100/thr 128 → 0x64;
+steer 100/thr 138 → 0x6E; steer 128/thr 138 → 0x8A.
+
+### 4.1 Why the owner's separate UDP test may have failed — hypotheses to test in M1
+
+Ranked by our estimate of likelihood; none is verified.
+
+1. **No continuous stream** — single/short bursts instead of a steady ≥20 Hz heartbeat; firmware may require several consecutive valid frames or time out quickly.
+2. **No active RTSP session** — the instructor app always opens RTSP first; some WiFi-camera firmwares enable the control channel only while a video client is connected.
+3. **Wrong network interface / Windows firewall** — on a multi-adapter laptop the packet can leave via another adapter; we will bind the socket to the car-subnet interface and log the source address.
+4. **Byte/offset/checksum mismatch** — e.g. different template, endianness of a hex string, checksum over 9..13 vs 9..11 with non-zero flags.
+5. **Throttle below the motor dead-zone** (e.g. 129–135 does nothing).
+6. **Another client owns the car** (phone app still connected; module supports one connection).
+
+M1 will include a *differential* test utility that replays the instructor packet stream byte-for-byte and then varies exactly one factor at a time.
+
+## 5. Steering (all PROVISIONAL)
+
+| Observation | Status |
+|---|---|
+| raw 128 steers visibly right | VERIFIED-USER |
+| raw ≈100 looks straight | PROVISIONAL |
+| Response is asymmetric | VERIFIED-USER (qualitative) |
+| Several distinct proportional positions | PROVISIONAL |
+| External video: ≈ −8° … +25° change vs. initial position | PROVISIONAL — not limits, not a curve |
+
+Hypothesis H-STEER-1 (to test, not to hard-code): with center ≈100 and the
+instructor clamp 64–192, available raw travel is 36 units left vs 92 right
+(ratio 0.39); the observed angle ratio 8/25 = 0.32 is of the same order. This is
+consistent with a roughly linear servo whose **neutral is offset (trim)**, rather
+than an intrinsically asymmetric mechanism. If true, the left lock may be reached
+only below raw 64 (outside the instructor clamp). Possible cause: a trim value
+stored by the phone app or the transmitter. The calibration sweep in M1/M9 will
+cover raw 0–255 on a stand.
+
+Design consequence: steering mapping = monotone piecewise-curve
+`normalized ∈ [-1,1] → raw byte` with separate left/right branches, a dead-band and
+saturation, stored in a versioned calibration profile.
+
+## 6. Powertrain / sensors
+
+| Item | Value | Status |
+|---|---|---|
+| Max speed ≈ 3 km/h (0.83 m/s) | MANUFACTURER |
+| Battery 3.7 V 100 mAh 20C, ≈15 min runtime | MANUFACTURER |
+| Gyroscope | MANUFACTURER claim; **not accessible** over known protocol | ASSUMPTION |
+| Telemetry (battery, speed, encoders) | none known | ASSUMPTION: unavailable |
+| Throttle→speed curve, dead-zone, latency, braking | — | UNKNOWN |
+| Wi-Fi 2.4 GHz, one client | MANUFACTURER |

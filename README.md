@@ -1,1 +1,50 @@
-# ex4_self_driving_car
+# Autonomous Racing Lab — Ex4 "The Amazing Race"
+
+Real-time autonomous control of a miniature FPV RC car (WLToys XK 6401 class) using only
+its Wi-Fi camera feed.
+
+## Problem definition
+Given the live FPV video of a micro RC car, close a real-time control loop on a laptop
+that drives the car around a printed track, completing as many valid laps as possible in
+**60 seconds** without leaving the lane and without any human in the loop. Minimum pass:
+one complete lap in under 60 s. The track may change, so the system must generalise to
+unseen track shapes, colours and markings.
+
+## Scope
+In scope:
+- Low-latency video acquisition (RTSP) and UDP vehicle control with an independent safety
+  supervisor.
+- Colour-agnostic lane perception (classical, later neural/hybrid) with centerline,
+  Wheel/Speed overlay and per-frame CSV.
+- A simulator resembling the real FPV car and camera, with procedural tracks.
+- Controllers: Pure Pursuit, PID, MPC; optional learned controller (imitation + PPO).
+- Training / tuning mechanisms and reproducible benchmarks (sim and real videos).
+- Race recording (original video, overlay video, CSV `time,frame,wheel,speed`).
+- A simple smartphone-friendly web app (KISS) served by the laptop.
+
+Out of scope: reverse driving, obstacle avoidance, roads without visible boundaries,
+cloud services.
+
+## Status
+Milestone 0 (research & planning) — see [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+No runnable product code yet.
+
+## Documents
+| Doc | Content |
+|---|---|
+| [docs/SRS.md](docs/SRS.md) | Software Requirements Specification |
+| [docs/SIMULATOR_REVIEW.md](docs/SIMULATOR_REVIEW.md) | Simulator technical review |
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, latency strategy, perception approach |
+| [docs/HARDWARE_FACTS.md](docs/HARDWARE_FACTS.md) | Verified facts vs assumptions, protocol |
+| [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md) | Testing strategy |
+| [docs/RISK_REGISTER.md](docs/RISK_REGISTER.md) | Risks |
+| [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) | Dependency compatibility plan |
+| [PROJECT_PLAN.md](PROJECT_PLAN.md) | Roadmap and milestones |
+| [DECISIONS.md](DECISIONS.md) | Decision log |
+| [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) | Assignment → evidence |
+| [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Issues, missing materials |
+
+## Attribution
+Hardware protocol knowledge derives from the instructor's reference implementation
+[naomital/my-car-control](https://github.com/naomital/my-car-control). This repository is
+licensed under Apache-2.0 (see `LICENSE`).
