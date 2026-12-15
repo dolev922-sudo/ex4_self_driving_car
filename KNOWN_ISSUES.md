@@ -1,0 +1,31 @@
+# Known Issues & Open Questions
+
+## Missing materials (as of 2026-12-15)
+
+Not present in the repository or uploads (only the assignment PDF was provided):
+
+- `my-car-control-master.zip` — **substitute obtained**: cloned
+  `github.com/naomital/my-car-control` (commit `e1d820c`) into a scratch folder for
+  analysis; not committed.
+- `2026110811270800.mp4`, `2026110811251900.mp4`, `Screen Recording 2026-12-15 150529.mp4`,
+  `WhatsApp Video 2026-12-15 at 15.22.31.mp4` — missing.
+- Car photos, manual/packaging photos — missing.
+- Assignment Google-Drive folders (extra FPV videos) — not reachable from this
+  environment (host not in network allowlist).
+- The only FPV video available (instructor repo, `video/20260629103348.mp4`) shows a lab
+  floor, **no track** → cannot develop/validate lane perception on it.
+
+## Technical issues found
+
+- KI-1 Instructor heartbeat is coupled to video reading (stalls when video stalls).
+- KI-2 `CAP_PROP_BUFFERSIZE=1` is not honoured by OpenCV's FFmpeg backend; ~1.06 s latency observed.
+- KI-3 Steering neutral ≈100 vs. code CENTER=128; instructor clamp 64–192 may not reach left lock.
+- KI-4 Recordings are variable-frame-rate (σ 24 ms frame interval) → CSV must use PTS.
+- KI-5 PyBullet has no Windows PyPI wheel.
+- KI-6 This development session runs in a Linux cloud container: it cannot reach the car,
+  the Windows laptop, or its GPU. All hardware tests must run on the owner's laptop.
+- KI-7 Firmware failsafe on comms loss unknown.
+
+## Open questions for the owner
+
+See `PROJECT_STATUS.md §Questions`.

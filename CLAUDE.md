@@ -1,0 +1,32 @@
+# CLAUDE.md — guidance for Claude Code sessions
+
+## Project
+Ex4 "The Amazing Race": autonomous FPV micro RC car (WLToys XK 6401 class). Assignment PDF is
+authoritative. Owner speaks **Hebrew** — chat explanations in Hebrew; code, comments,
+docs, commits, UI in English.
+
+## Resume checklist
+1. Read `PROJECT_STATUS.md` (current milestone, open questions), then `PROJECT_PLAN.md`,
+   `DECISIONS.md`, `KNOWN_ISSUES.md`, `docs/HARDWARE_FACTS.md`.
+2. Work on one milestone only; end each with tests, docs, status update, commit, then
+   **stop for approval**.
+
+## Hard rules
+- Never activate the physical car without explicit owner approval and safe-environment
+  confirmation. Stand (wheels off ground) first. No auto-resume after faults.
+- Never fabricate measurements, test results, training results or demos. Mark values as
+  VERIFIED / PROVISIONAL / ASSUMPTION / UNKNOWN (see `docs/HARDWARE_FACTS.md`).
+- Do not hard-code steering limits (−8°/+25° are provisional observations) or road colours.
+- Controllers must not access simulator ground truth (`simulation.privileged`).
+- No unbounded queues on the live path; heartbeat runs in its own thread.
+- Do not commit videos, datasets, checkpoints, or local secrets.
+- Don't push/merge/install system packages without approval. Dev branch:
+  `claude/blissful-noether-krkd5b`.
+
+## Environment notes
+- Cloud dev sessions are Linux containers without the car or GPU. Target: Windows 11,
+  i9-13900HX, RTX 4070 8 GB, 16 GB RAM. Planned Python 3.12.
+- Instructor reference: https://github.com/naomital/my-car-control (commit e1d820c).
+
+## Commands (will grow)
+- `python scripts/env_report.py [--json]` — environment report.
