@@ -43,3 +43,8 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 ## D-009 · 2026-12-15 · Proposed — Large files not in Git
 - Videos, datasets, checkpoints in ignored folders; reference videos optionally via Git LFS
   (owner decision Q6).
+
+## D-010 · 2026-12-15 · Accepted (owner) — Lane = whole road width, fixed direction
+- Lane departure = vehicle footprint (sim) / any wheel (physical) outside the outer road
+  boundaries. Centerline markings are optional visual features, never boundaries.
+- Target path = road centre by default (configurable racing-line offset later).

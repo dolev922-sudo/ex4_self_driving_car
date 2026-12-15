@@ -23,6 +23,15 @@ Not done / blocked: see `KNOWN_ISSUES.md` (missing videos/photos, laptop env rep
 Tests run in M0: none beyond executing `scripts/env_report.py` (text + `--json` mode)
 successfully in the container. No product code exists yet.
 
+## Owner answers (2026-12-15)
+
+- Q1 lane = whole road width; race direction fixed → `DECISIONS.md` D-010.
+- Q2 track: only the overhead photo in the assignment PDF; no exact dimensions.
+  Planned: owner measures road width once with a ruler (single most important number).
+- Q3 videos are on the owner's laptop: `C:\Users\dolev\OneDrive\Documents\...\ex4`
+  (not reachable from the cloud session; transfer method pending, see Q10).
+- Q4–Q10: clarification requested / pending.
+
 ## Questions for the owner (blocking items marked ★)
 
 1. ★ Lane definition: must the car stay in **one lane** (between edge and dashed

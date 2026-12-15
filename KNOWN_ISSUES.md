@@ -10,6 +10,9 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - `2026110811270800.mp4`, `2026110811251900.mp4`, `Screen Recording 2026-12-15 150529.mp4`,
   `WhatsApp Video 2026-12-15 at 15.22.31.mp4` — missing.
 - Car photos, manual/packaging photos — missing.
+- Owner reports the 4 videos are on the Windows laptop (OneDrive `...\ex4` folder);
+  they must be transferred (upload, Git LFS, or a session running on the laptop).
+- Track dimensions unknown; only the overhead photo in the assignment PDF exists.
 - Assignment Google-Drive folders (extra FPV videos) — not reachable from this
   environment (host not in network allowlist).
 - The only FPV video available (instructor repo, `video/20260629103348.mp4`) shows a lab

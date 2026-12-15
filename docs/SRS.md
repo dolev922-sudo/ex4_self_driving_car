@@ -16,8 +16,9 @@ avoidance; multi-car racing; cloud services.
 
 ## 2. Definitions
 
-- **Lane**: the drivable region the car must stay in. *Open question Q1: whole road
-  between outer edges, or one half bounded by the dashed centerline?* Configurable.
+- **Lane**: the **whole road width** between the outer road boundaries (owner answer,
+  2026-12-15). The dashed centerline is a marking inside the lane, not a boundary.
+  Race direction on a given track is **fixed**.
 - **Lane departure**: any part of the vehicle footprint (sim) / any wheel (physical
   judging) outside the lane boundary.
 - **Valid lap**: crossing the start/finish line in the race direction after passing all
