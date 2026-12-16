@@ -55,3 +55,18 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Lane departure = vehicle footprint (sim) / any wheel (physical) outside the outer road
   boundaries. Centerline markings are optional visual features, never boundaries.
 - Target path = road centre by default (configurable racing-line offset later).
+
+## D-012 · 2026-12-16 · Proposed — Calibration profiles as JSON (stdlib), not YAML
+- Avoids a PyYAML dependency for M1; schema-versioned (`schema_version: 1`).
+  Profiles: `configs/vehicles/*.json`, status field PROVISIONAL/VERIFIED.
+
+## D-013 · 2026-12-16 · Proposed — Safety faults latch (v1)
+- Any SR-03 condition (NaN, deadline miss, stale frame, low confidence) moves ARMED →
+  FAULT, which publishes stop and requires `acknowledge()` + re-`arm()` (SR-08).
+  Conservative; may be relaxed for brief low-confidence dips after real-video tests,
+  only by a new decision.
+
+## D-014 · 2026-12-16 · Proposed — Stand tests use a raw override behind the heartbeat
+- Raw-byte stand tests (`RawOverrideEncoder`) still go through the heartbeat thread and
+  its staleness rule; the only path that bypasses it is the deliberate `diff` case C
+  (burst, hypothesis H1) and the `failsafe` silence (SR-10), both stand-only.

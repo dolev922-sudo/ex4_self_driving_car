@@ -20,5 +20,8 @@ Requirement IDs refer to `docs/SRS.md`.
 | FR-13 | Guidelines 1,3,4: autonomous ≥1 lap < 60 s, physical | M9 | HIL ladder | race recording | ⬜ |
 | FR-14 | Guideline 1: track may change | M2, M6, sim colour suite | unseen-track suite | benchmark | ⬜ |
 | FR-15–24 | Project brief extensions | see `PROJECT_PLAN.md` | — | — | ⬜ |
-| SR-01–10 | Safety | M1 supervisor, M9 tests | unit + HIL | logs | ⬜ |
+| SR-01–08 | Safety | `racelab.safety.supervisor`, `hardware.udp_link` (SR-05) | `tests/test_supervisor.py`, `tests/test_heartbeat_mock_hil.py` | pytest (mock) | 🟨 (mock only; HIL pending) |
+| SR-09 | Physical authorization | `arm(authorized)`, stand_test confirmation gate | `test_supervisor`, `test_scripts_mock` | pytest | 🟨 |
+| SR-10 | Firmware failsafe documented | `stand_test.py failsafe` | mock dry run | — | ⬜ (needs owner stand test) |
+| NFR-03 | Glass-to-glass latency measured | `racelab.video.glass_to_glass`, `scripts/latency_g2g.py` | `tests/test_glass_to_glass.py` (synthetic) | — | 🟨 (no real measurement yet) |
 | NFR-01–08 | Performance/quality | M1–M9 | benchmarks | measured tables | ⬜ |

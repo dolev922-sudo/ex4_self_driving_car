@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "xk6401_provisional",
+  "status": "PROVISIONAL",
+  "notes": "Observations only (HARDWARE_FACTS §5): raw ~100 looks straight, 128 steers right. Left/right end points are the instructor's software clamp (64/192), NOT measured mechanical limits. Throttle: 0x80 stop, 138 drives forward (VERIFIED-USER); dead-zone unknown. Replace after the M1 stand sweep.",
+  "source": {
+    "steering_center": "PROVISIONAL owner observation",
+    "steering_limits": "instructor clamp 0x40..0xC0 (VERIFIED-CODE software clamp)",
+    "throttle": "instructor forward 0x8A (VERIFIED-CODE), owner saw it drive (VERIFIED-USER)"
+  },
+  "steering": {
+    "points": [[-1.0, 64], [0.0, 100], [1.0, 192]],
+    "dead_band": 0.0
+  },
+  "throttle": {
+    "stop_raw": 128,
+    "points": [[0.0, 128], [1.0, 138]]
+  }
+}

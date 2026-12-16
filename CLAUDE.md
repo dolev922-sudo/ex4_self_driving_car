@@ -38,3 +38,8 @@ docs, commits, UI in English.
 
 ## Commands (will grow)
 - `python scripts/env_report.py [--json]` — environment report.
+- `python -m pytest -q` — unit + mock-HIL tests (no hardware; `pythonpath=src` via pyproject).
+- `python scripts/stand_test.py --mock --auto <diff|steer-sweep|throttle-steps|failsafe>` — dry runs.
+  Physical runs only per `docs/HIL_STAND_PROCEDURE.md` with owner approval.
+- `python scripts/latency_g2g.py <fps|g2g> --backend <opencv|pyav>` — video latency (read-only).
+- `python -m racelab.hardware.mock_car` — standalone mock car (run from `src/` or after `pip install -e .`).

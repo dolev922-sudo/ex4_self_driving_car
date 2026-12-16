@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "racelab"
+version = "0.1.0"
+description = "Autonomous FPV micro RC car racing lab (Ex4 'The Amazing Race')"
+readme = "README.md"
+requires-python = ">=3.12"
+license = { file = "LICENSE" }
+# Versions are lower bounds only until the laptop install test (D-002) pins them.
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python>=4.10",
+]
+
+[project.optional-dependencies]
+video = ["av>=14"]          # low-latency RTSP backend (M1 benchmark)
+dev = ["pytest>=8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+addopts = "-ra"

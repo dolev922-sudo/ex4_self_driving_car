@@ -2,9 +2,47 @@
 
 | Milestone | State | Date |
 |---|---|---|
-| M0 Research & planning | ✅ delivered — **awaiting owner approval** | 2026-12-15 |
-| M1 Hardware comms & latency | ⬜ not started | |
+| M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
+| M1 Hardware comms & latency | 🟨 software + mock HIL delivered — **awaiting approval for physical stand tests** | 2026-12-16 |
 | M2–M10 | ⬜ not started | |
+
+## M1 summary (2026-12-16, local session on the owner's laptop)
+
+### Laptop environment (VERIFIED, `python scripts/env_report.py`)
+Windows 11 10.0.26300, Python 3.13.14 64-bit (Microsoft Store build), 32 logical CPUs,
+15.7 GiB RAM, RTX 4070 Laptop 8 GB (driver 616.92), git 2.56.1.
+Installed: numpy 2.5.4, scipy 1.18.1, opencv-python 5.1.0.95, pytest 9.1.1.
+Not installed: av (PyAV), torch, fastapi, uvicorn, osqp, optuna, gymnasium, ffmpeg CLI.
+
+### Delivered (software, no hardware touched)
+- `pyproject.toml` (src layout, package `racelab`, pytest config).
+- `racelab.core`: `Command`/`ApprovedCommand`/`Frame`, `LatestValue` slot, clock.
+- `racelab.hardware.protocol`: packet codec, both checksum variants, decode/validation.
+- `racelab.calibration`: monotone piecewise steering/throttle profile (JSON, versioned);
+  `configs/vehicles/xk6401_provisional.json` = observations only, marked PROVISIONAL.
+- `racelab.hardware.udp_link`: heartbeat thread (fixed rate, stale → stop, stop burst on
+  close, optional interface binding, jitter stats); `route_source_ip` for H3.
+- `racelab.hardware.mock_car`: UDP mock car, worst-case (no firmware failsafe) by default.
+- `racelab.safety.supervisor` v1: DISARMED/ARMED/ESTOP/FAULT, latched faults, clamping.
+- `racelab.video.sources`: threaded OpenCV + PyAV backends with latest-frame slot.
+- `racelab.video.glass_to_glass` + `scripts/latency_g2g.py` (fps and g2g modes).
+- `scripts/stand_test.py`: diff / steer-sweep / throttle-steps / failsafe / drive, with
+  mock mode and a physical confirmation gate; JSON logs to `recordings/stand_tests/`.
+- `docs/HIL_STAND_PROCEDURE.md`: procedure + acceptance criteria per physical test.
+
+### Tests (run 2026-12-16 on the laptop)
+`python -m pytest -q` → **60 passed** (~16 s); the timing-sensitive mock-HIL and script
+tests were repeated 3× → 15/15 each time. Covered: codec golden vectors, calibration
+maps, LatestValue, every supervisor transition and SR-03 fault, heartbeat rate/jitter,
+stale→stop, E-stop, shutdown burst, suspend, mock failsafe models, glass-to-glass
+matcher on synthetic data (0.4 s and 1.06 s latency recovered within one frame),
+CLI dry runs. `latency_g2g.py fps` dry-run on a synthetic file: OK (OpenCV); PyAV
+reported "not installed" cleanly.
+
+### Not done in M1 (needs the owner)
+- All physical tests (diff, sweep, dead-zone, failsafe, drive) — none executed.
+- Real latency table per backend — no measurement exists yet.
+- PyAV backend untested (not installed).
 
 ## M0 summary
 
@@ -53,8 +91,16 @@ successfully in the container. No product code exists yet.
 10. How will hardware tests be run: you run scripts locally and paste output, or attach the
     laptop to a Claude session via Remote Control?
 
+## Questions for the owner (M1)
+
+1. ★ Approve physical stand tests per `docs/HIL_STAND_PROCEDURE.md`? (one at a time,
+   starting with `diff`; I give you the exact command, you run it and confirm STAND.)
+2. ★ OK to create a project `.venv` and `pip install av` (PyAV) for the second latency
+   backend? (downloads from PyPI)
+3. Your laptop IP on the car Wi-Fi (`ipconfig`, while connected) for `--bind-ip`.
+
 ## Next step
 
-On approval → Milestone 1 (mock-first): packet codec + tests, heartbeat sink, mock car,
-safety supervisor v1, RTSP backend benchmark + glass-to-glass latency tool, differential
-UDP test tool. Physical tests only after explicit approval.
+On approval → owner-run stand tests (diff → steer-sweep → throttle-steps → failsafe →
+latency), fill the latency table and calibration profile v2, then close M1 and start M2
+(recorded video processing).

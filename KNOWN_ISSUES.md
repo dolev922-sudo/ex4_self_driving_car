@@ -25,9 +25,19 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-3 Steering neutral ≈100 vs. code CENTER=128; instructor clamp 64–192 may not reach left lock.
 - KI-4 Recordings are variable-frame-rate (σ 24 ms frame interval) → CSV must use PTS.
 - KI-5 PyBullet has no Windows PyPI wheel.
-- KI-6 This development session runs in a Linux cloud container: it cannot reach the car,
+- KI-6 (resolved 2026-12-16 for local sessions) The M0 session ran in a Linux cloud container: it cannot reach the car,
   the Windows laptop, or its GPU. All hardware tests must run on the owner's laptop.
 - KI-7 Firmware failsafe on comms loss unknown.
+
+- KI-8 Laptop Python is the Microsoft Store build (3.13.14, `WindowsApps` path). Works for
+  tests; Store Python sandboxes `%LOCALAPPDATA%` writes — prefer a project `.venv` (pending
+  owner approval to create one and `pip install`).
+- KI-9 PyAV (`av`) and `ffmpeg` are not installed on the laptop → only the OpenCV backend
+  can be benchmarked until approved (`pip install av`).
+- KI-10 `getsockname()` on an unbound UDP socket fails on Windows before the first send;
+  handled (`local_address` returns None, `route_source_ip()` used for H3 evidence).
+- KI-11 g2g latency method is ambiguous if the true latency exceeds 2 × `--min-period`
+  (polarity aliasing); default min period 2 s.
 
 ## Open questions for the owner
 
