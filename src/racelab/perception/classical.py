@@ -1,0 +1,445 @@
+"""Classical, colour-agnostic road / centreline detector in bird's-eye view (D-006).
+
+Why bird's-eye view: the lens is only ~32 mm above the floor, so the bottom image row
+is a few cm in front of the car and only ~12 cm wide; road edges appear only in a thin
+band near the horizon. On a metric ground grid the road has a constant width and the
+painted markings a small constant width, so every threshold below is in metres.
+
+Pipeline (per frame):
+1. Inverse perspective mapping (IPM) of the frame onto a ground grid (x right, z fwd).
+2. Self-supervised road appearance: a seed patch just ahead of the car is assumed to be
+   road. A robust Lab Gaussian is fitted (markings trimmed), EMA-updated only while the
+   seed agrees with the current model (protects against leaving the road).
+3. Road mask = Mahalanobis distance < threshold; open/close; markings inside the road
+   (lateral gaps narrower than ``marking_max_m`` between two road runs, or holes fully
+   enclosed by road) count as road (D-010: lane = whole road width).
+4. Row scan from near to far along z: the road run around the previous centre gives the
+   left/right boundary; if one is missing, centre = other boundary ± width/2, where the
+   road width (m) is learned online from rows with both boundaries.
+5. Weighted quadratic fit x(z), temporal smoothing, confidence.
+
+No fixed colours: only geometry + self-learned appearance.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+import cv2
+import numpy as np
+
+from racelab.perception.camera import CameraModel
+
+
+@dataclass
+class DetectorParams:
+    work_width: int = 960               # image resolution used for the IPM lookup
+    cell_m: float = 0.005               # ground grid resolution
+    x_half_m: float = 0.40
+    z_min_m: float = 0.04
+    z_max_m: float = 0.60
+    seed_z: tuple[float, float] = (0.045, 0.09)
+    seed_x_half_m: float = 0.025
+    blur_ksize: int = 5
+    maha_threshold: float = 20.0        # squared Mahalanobis distance (3 dof)
+    cov_reg: float = 6.0                # Lab units² added to the covariance diagonal
+    model_alpha: float = 0.10
+    seed_agree_min: float = 0.5
+    split_line_max_m: float = 0.03      # thin line inside the road that may be bridged (width-checked)
+    marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
+    close_m: float = 0.0                # morphological close (0 = off, same reason)
+    search_m: float = 0.04              # re-acquire window around the previous centre
+    max_misses: int = 6
+    road_width_init_m: float | None = 0.27   # PROVISIONAL: estimated from video BEV; owner to measure
+    width_tol: float = 0.45             # accept rows whose width is within ±45 % of prior
+    min_points: int = 8
+    track_gain: float = 0.6
+    min_valid_conf: float = 0.25        # below -> estimate flagged invalid (orange in overlay)
+    max_step_m: float = 0.012           # centre jump between 5 mm rows -> another road: stop
+    outlier_m: float = 0.02             # robust fit: residual beyond this is rejected
+    ridge_quadratic: float = 0.5        # penalty on the (normalized) quadratic term
+
+
+@dataclass
+class LaneEstimate:
+    valid: bool
+    confidence: float
+    center_xz: np.ndarray        # (N,2) ground (x, z) metres, near -> far
+    center_px: np.ndarray        # (N,2) same points in ORIGINAL image pixels
+    left_px: np.ndarray          # observed boundary points, original pixels
+    right_px: np.ndarray
+    road_width_m: float | None
+    seed_ok: bool
+    debug: dict = field(default_factory=dict)
+
+
+class ClassicalLaneDetector:
+    def __init__(self, camera: CameraModel, params: DetectorParams | None = None) -> None:
+        self.cam = camera
+        self.p = params or DetectorParams()
+        p = self.p
+        self.xs = np.arange(-p.x_half_m, p.x_half_m + 1e-9, p.cell_m)
+        self.zs = np.arange(p.z_min_m, p.z_max_m + 1e-9, p.cell_m)
+        self._maps_for: tuple[int, int] | None = None
+        self._mu: np.ndarray | None = None
+        self._cov: np.ndarray | None = None
+        self._width = p.road_width_init_m
+        self._track: np.ndarray | None = None
+        self._track_conf = 0.0
+
+    def reset(self) -> None:
+        self.__init__(self.cam, self.p)
+
+    # ------------------------------------------------------------------ geometry
+    def _build_maps(self, w: int, h: int) -> None:
+        X, Z = np.meshgrid(self.xs, self.zs)            # rows = z (near first)
+        u, v = self.cam.ground_to_image(X, Z, w, h)
+        self._map_u = u.astype(np.float32)
+        self._map_v = v.astype(np.float32)
+        self._valid = (u >= 0) & (u <= w - 1) & (v >= 0) & (v <= h - 1)
+        self._maps_for = (w, h)
+
+    # ------------------------------------------------------------------ appearance
+    @staticmethod
+    def _robust(px: np.ndarray) -> np.ndarray:
+        med = np.median(px, axis=0)
+        mad = np.median(np.abs(px - med), axis=0) * 1.4826 + 1.0
+        keep = np.all(np.abs(px - med) < 2.5 * mad, axis=1)
+        return px[keep] if keep.sum() >= 20 else px
+
+    @staticmethod
+    def _maha(px: np.ndarray, mu: np.ndarray, cov: np.ndarray) -> np.ndarray:
+        d = px - mu
+        return np.einsum("ij,jk,ik->i", d, np.linalg.inv(cov), d)
+
+    def _update_model(self, seed_px: np.ndarray) -> bool:
+        p = self.p
+        if len(seed_px) < 20:
+            return False
+        px = self._robust(seed_px)
+        mu = px.mean(axis=0)
+        cov = np.cov(px.T) + np.eye(3) * p.cov_reg
+        if self._mu is None:
+            self._mu, self._cov = mu, cov
+            return True
+        agree = float((self._maha(seed_px, self._mu, self._cov) < p.maha_threshold).mean())
+        if agree < p.seed_agree_min:
+            return False
+        a = p.model_alpha
+        self._mu = (1 - a) * self._mu + a * mu
+        self._cov = (1 - a) * self._cov + a * cov
+        return True
+
+    # ------------------------------------------------------------------ detect
+    def detect(self, image_bgr: np.ndarray) -> LaneEstimate:
+        p = self.p
+        H0, W0 = image_bgr.shape[:2]
+        W = p.work_width
+        H = int(round(H0 * W / W0))
+        scale = W0 / W
+        small = cv2.resize(image_bgr, (W, H), interpolation=cv2.INTER_AREA)
+        if p.blur_ksize > 1:
+            small = cv2.GaussianBlur(small, (p.blur_ksize, p.blur_ksize), 0)
+        if self._maps_for != (W, H):
+            self._build_maps(W, H)
+        bev = cv2.remap(small, self._map_u, self._map_v, cv2.INTER_LINEAR,
+                        borderMode=cv2.BORDER_CONSTANT)
+        lab = cv2.cvtColor(bev, cv2.COLOR_BGR2LAB).astype(np.float32)
+        valid = self._valid
+
+        zi0, zi1 = np.searchsorted(self.zs, p.seed_z)
+        xi0, xi1 = np.searchsorted(self.xs, [-p.seed_x_half_m, p.seed_x_half_m])
+        seed_valid = valid[zi0:zi1, xi0:xi1]
+        seed_px = lab[zi0:zi1, xi0:xi1][seed_valid]
+        seed_ok = self._update_model(seed_px)
+        if self._mu is None:
+            return self._empty(seed_ok, scale, W0, H0)
+
+        d2 = np.full(valid.shape, np.inf, np.float32)
+        d2[valid] = self._maha(lab[valid], self._mu, self._cov)
+        mask = (d2 < p.maha_threshold).astype(np.uint8)
+        mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+        kc = int(round(p.close_m / p.cell_m))
+        if kc >= 2:
+            mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((kc | 1, kc | 1), np.uint8))
+        mask = _fill_row_gaps(mask, int(round(p.marking_max_m / p.cell_m)))
+        mask = _fill_enclosed(mask, valid)
+        mask &= valid.astype(np.uint8)
+        seed_frac = float(mask[zi0:zi1, xi0:xi1][seed_valid].mean()) if seed_valid.any() else 0.0
+
+        pts, lefts, rights, wts, both, rows_seen = self._scan(mask, valid)
+        n_rows = len(self.zs)
+        conf_rows = min(1.0, len(pts) / (0.5 * n_rows))
+        conf_bnd = (both + 0.5 * sum(1 for w in wts if w == 0.5)) / max(1, len(pts))
+        conf = conf_rows * (0.4 + 0.6 * conf_bnd) * min(1.0, seed_frac / 0.8) * (1.0 if seed_ok else 0.5)
+
+        fitted = None
+        z_far = None
+        if len(pts) >= p.min_points:
+            res = robust_quadratic_fit(np.asarray(pts), np.asarray(wts), p.ridge_quadratic,
+                                       p.outlier_m)
+            if res is not None:
+                coef_fn, z_far = res
+                fitted = coef_fn(self.zs)
+        center_x = self._smooth(fitted, conf)
+        if center_x is None:
+            return self._empty(seed_ok, scale, W0, H0, conf=self._track_conf,
+                               debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts)})
+        z_end = z_far if z_far is not None else self.p.z_min_m + 0.3 * (self.p.z_max_m - self.p.z_min_m)
+        keep = self.zs <= z_end
+        cxz = np.stack([center_x[keep], self.zs[keep]], axis=1)
+        u, v = self.cam.ground_to_image(cxz[:, 0], cxz[:, 1], W0, H0)
+        c_px = np.stack([u, v], axis=1)
+
+        def to_px(lst):
+            if not lst:
+                return np.zeros((0, 2))
+            b = np.asarray(lst)
+            uu, vv = self.cam.ground_to_image(b[:, 0], b[:, 1], W0, H0)
+            return np.stack([uu, vv], axis=1)
+
+        conf_out = conf if fitted is not None else self._track_conf
+        return LaneEstimate(
+            valid=fitted is not None and conf >= p.min_valid_conf, confidence=float(conf_out),
+            center_xz=cxz, center_px=c_px, left_px=to_px(lefts), right_px=to_px(rights),
+            road_width_m=self._width, seed_ok=seed_ok,
+            debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
+                   "both_rows": both, "rows_seen": rows_seen})
+
+    def _empty(self, seed_ok, scale, W0, H0, conf=0.0, debug=None) -> LaneEstimate:
+        z = np.zeros((0, 2))
+        d = {"n_points": 0, "both_rows": 0}
+        d.update(debug or {})
+        return LaneEstimate(False, float(conf), z, z, z, z, self._width, seed_ok, d)
+
+    def _scan(self, mask: np.ndarray, valid: np.ndarray):
+        p = self.p
+        nz, nx = mask.shape
+        xs, zs = self.xs, self.zs
+        x_prev = int(np.searchsorted(xs, 0.0))
+        search = max(1, int(round(p.search_m / p.cell_m)))
+        pts, lefts, rights, wts = [], [], [], []
+        both, misses, rows_seen = 0, 0, 0
+        widths: list[float] = []
+        started = False
+        last_zi = 0
+        last_l: tuple[float, int] | None = None
+        last_r: tuple[float, int] | None = None
+        for zi in range(nz):
+            row = mask[zi].astype(bool)
+            vrow = valid[zi]
+            if not vrow.any():
+                continue
+            rows_seen += 1
+            if not row[x_prev]:
+                lo = max(0, x_prev - search)
+                cand = np.flatnonzero(row[lo:x_prev + search + 1])
+                if cand.size == 0:
+                    if started:
+                        misses += 1
+                        if misses > p.max_misses:
+                            break
+                    continue
+                x_prev = int(lo + cand[np.argmin(np.abs(lo + cand - x_prev))])
+            started = True
+            misses = 0
+            li, ri = _run_bounds(row, x_prev)
+            li, ri = self._merge_split_road(row, vrow, li, ri)
+            # a boundary is real only if the cell beyond it is inside the camera view
+            has_l = li > 0 and vrow[li - 1]
+            has_r = ri < nx - 1 and vrow[ri + 1]
+            xl, xr = xs[li], xs[ri]
+            wdt = xr - xl
+            if has_l and has_r:
+                if self._width is not None and abs(wdt - self._width) > p.width_tol * self._width:
+                    # implausible width: junction / merged area / partial occlusion.
+                    if wdt > self._width:
+                        # keep the side closer to the previous centre
+                        c_prev = xs[x_prev]
+                        if abs(xl - (c_prev - self._width / 2)) < abs(xr - (c_prev + self._width / 2)):
+                            has_r = False
+                        else:
+                            has_l = False
+                    else:
+                        x_prev = int(np.clip((li + ri) // 2, 0, nx - 1))
+                        continue
+            # continuity: a boundary that moved sideways too far since it was last seen
+            # belongs to something else (junction, adjacent road) -> ignore it
+            tol = lambda last: p.max_step_m * max(1, zi - last[1]) + p.cell_m  # noqa: E731
+            if has_l and last_l is not None and abs(xl - last_l[0]) > tol(last_l):
+                has_l = False
+            if has_r and last_r is not None and abs(xr - last_r[0]) > tol(last_r):
+                has_r = False
+            if not has_l and not has_r and (li > 0 or ri < nx - 1) and pts:
+                misses += 1
+                if misses > p.max_misses:
+                    break
+                continue
+            if has_l:
+                lefts.append((xl, zs[zi]))
+                last_l = (xl, zi)
+            if has_r:
+                rights.append((xr, zs[zi]))
+                last_r = (xr, zi)
+            if has_l and has_r:
+                c, w = (xl + xr) / 2, 1.0
+                both += 1
+                widths.append(wdt)
+            elif has_l and self._width is not None:
+                c, w = xl + self._width / 2, 0.5
+            elif has_r and self._width is not None:
+                c, w = xr - self._width / 2, 0.5
+            else:
+                # no boundary visible in this row (near rows: the view is narrower than
+                # the road) -> no centre information; just keep following the road run
+                x_prev = int(np.clip((li + ri) // 2, 0, nx - 1))
+                continue
+            pts.append((c, zs[zi]))
+            wts.append(w)
+            last_zi = zi
+            x_prev = int(np.clip(np.searchsorted(xs, c), 0, nx - 1))
+            if not row[x_prev]:
+                x_prev = int(np.clip((li + ri) // 2, 0, nx - 1))
+        if len(widths) >= 5:
+            wm = float(np.median(widths))
+            self._width = wm if self._width is None else 0.9 * self._width + 0.1 * wm
+        return pts, lefts, rights, wts, both, rows_seen
+
+    def _merge_split_road(self, row: np.ndarray, vrow: np.ndarray, li: int, ri: int) -> tuple[int, int]:
+        """Bridge thin in-road lines (centre markings) when the merged run has road width.
+
+        Candidates: the run alone, or merged with the neighbouring run(s) across a gap of
+        at most ``split_line_max_m``. The candidate whose width is closest to the learned
+        road width wins (an edge line between two roads gives ~2x width -> not merged).
+        Only fully observed runs (both ends inside the view) are compared.
+        """
+        p = self.p
+        if self._width is None:
+            return li, ri
+        gmax = int(round(p.split_line_max_m / p.cell_m))
+        nx = len(row)
+
+        def left_nb(a: int):
+            j = a - 1
+            while j >= 0 and not row[j] and a - j <= gmax + 1:
+                j -= 1
+            return _run_bounds(row, j)[0] if j >= 0 and row[j] and 0 < a - j - 1 <= gmax else None
+
+        def right_nb(b: int):
+            j = b + 1
+            while j < nx and not row[j] and j - b <= gmax + 1:
+                j += 1
+            return _run_bounds(row, j)[1] if j < nx and row[j] and 0 < j - b - 1 <= gmax else None
+
+        cands = [(li, ri)]
+        ln, rn = left_nb(li), right_nb(ri)
+        if ln is not None:
+            cands.append((ln, ri))
+        if rn is not None:
+            cands.append((li, rn))
+        if ln is not None and rn is not None:
+            cands.append((ln, rn))
+        target = self._width / p.cell_m
+
+        def score(c):
+            a, b = c
+            return abs((b - a) - target)
+
+        best = min(cands, key=score)
+        if best != (li, ri) and score(best) < p.width_tol * target and score(best) < score((li, ri)):
+            return best
+        return li, ri
+
+    def _smooth(self, fitted: np.ndarray | None, conf: float) -> np.ndarray | None:
+        if self._track is None:
+            if fitted is None:
+                return None
+            self._track, self._track_conf = fitted.copy(), conf
+            return self._track
+        if fitted is None:
+            self._track_conf *= 0.7          # hold, decaying confidence
+            return self._track
+        g = self.p.track_gain * min(1.0, 2 * conf / max(1e-3, self._track_conf + conf))
+        self._track = (1 - g) * self._track + g * fitted
+        self._track_conf = 0.7 * self._track_conf + 0.3 * conf
+        return self._track
+
+
+def _run_bounds(row: np.ndarray, i: int) -> tuple[int, int]:
+    """[start, end] indices of the True run containing index i."""
+    off_l = np.flatnonzero(~row[:i])
+    off_r = np.flatnonzero(~row[i:])
+    return (int(off_l[-1] + 1) if off_l.size else 0,
+            int(i + off_r[0] - 1) if off_r.size else len(row) - 1)
+
+
+def robust_quadratic_fit(pts: np.ndarray, w: np.ndarray, ridge: float, outlier_m: float,
+                         iters: int = 3):
+    """Weighted x(z) = a + b s + c s² fit (s = normalized z) with outlier rejection.
+
+    Returns (callable z -> x, z_far of the inliers) or None.
+    """
+    z, x = pts[:, 1], pts[:, 0]
+    z0, zs = float(z.min()), max(1e-6, float(np.ptp(z)))
+    keep = np.ones(len(z), bool)
+    coef = None
+    for _ in range(iters):
+        if keep.sum() < 5:
+            return None
+        s = (z[keep] - z0) / zs
+        A = np.stack([np.ones_like(s), s, s * s], axis=1)
+        W = w[keep]
+        AtA = A.T @ (A * W[:, None]) + np.diag([0.0, 0.0, ridge * W.sum() / len(W)])
+        coef = np.linalg.solve(AtA, A.T @ (W * x[keep]))
+        sa = (z - z0) / zs
+        r = np.abs(np.stack([np.ones_like(sa), sa, sa * sa], 1) @ coef - x)
+        new = r <= outlier_m
+        if (new == keep).all():
+            break
+        keep = new
+    if coef is None or keep.sum() < 5:
+        return None
+
+    def fn(zq: np.ndarray, c=coef) -> np.ndarray:
+        s = (np.asarray(zq) - z0) / zs
+        return c[0] + c[1] * s + c[2] * s * s
+
+    return fn, float(z[keep].max())
+
+
+def _fill_row_gaps(mask: np.ndarray, max_gap: int) -> np.ndarray:
+    """Bridge non-road gaps of at most ``max_gap`` cells between two road runs (per row)."""
+    out = mask.copy()
+    if max_gap <= 0:
+        return out
+    d = np.diff(out.astype(np.int8), axis=1)
+    for zi in range(out.shape[0]):
+        ends = np.flatnonzero(d[zi] == -1) + 1
+        starts = np.flatnonzero(d[zi] == 1) + 1
+        if ends.size == 0 or starts.size == 0:
+            continue
+        j = 0
+        for e in ends:
+            while j < starts.size and starts[j] <= e:
+                j += 1
+            if j == starts.size:
+                break
+            if starts[j] - e <= max_gap:
+                out[zi, e:starts[j]] = 1
+    return out
+
+
+def _fill_enclosed(mask: np.ndarray, valid: np.ndarray) -> np.ndarray:
+    """Non-road blobs surrounded by road (not touching the grid edge or invalid area)."""
+    inv = ((mask == 0) | ~valid).astype(np.uint8)
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
+    nz, nx = mask.shape
+    out = mask.copy()
+    invalid_labels = set(np.unique(lab[~valid]).tolist())
+    for i in range(1, n):
+        if i in invalid_labels:
+            continue
+        x, y, w, h, _a = stats[i]
+        if x > 0 and y > 0 and x + w < nx and y + h < nz:
+            out[lab == i] = 1
+    return out

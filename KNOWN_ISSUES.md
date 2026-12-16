@@ -39,6 +39,15 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-11 g2g latency method is ambiguous if the true latency exceeds 2 × `--min-period`
   (polarity aliasing); default min period 2 s.
 
+- KI-12 Perception fails at junctions / crossings with extra markings and when the car
+  points across the road; confidence usually (not always) drops there.
+- KI-13 Camera geometry is PROVISIONAL (horizon 0.555·H, equidistant 120°, principal point
+  = centre); per-frame pitch changes from bumps are not estimated → distance errors far ahead.
+- KI-14 Road-width prior 0.27 m is estimated from video, not measured.
+- KI-15 The overlay MP4 carries a constant frame-rate tag (container avg FPS); exact per-frame
+  times are in `frames.csv` (PTS). Frame count is identical to the source.
+- KI-16 Only 2 of the 4 listed videos were found; no annotated real frames → no accuracy metric yet.
+
 ## Open questions for the owner
 
 See `PROJECT_STATUS.md §Questions`.

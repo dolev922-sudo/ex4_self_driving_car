@@ -51,6 +51,10 @@ plausibility check only, not a measurement.
 | Instructor sample video `20260629103348.mp4` | H.264 High, 1920×1080, yuv420p, 60.14 s, 1505 frames, avg 25.02 FPS, **variable frame timing** (frame Δt mean 40.0 ms, σ 24.4 ms, min 5 ms, max 156 ms); `com.android.version=14` tag → recorded through the phone app | VERIFIED-CODE (ffprobe, this session) |
 | Sample video content | Lab floor, furniture; **no race track visible** → useful for camera geometry/distortion, not lane perception | VERIFIED (visual inspection of 12 frames) |
 | Visible barrel distortion; horizon ≈ 55% of image height from the top | | PROVISIONAL (visual) |
+| Horizon at 0.555·H on a straight road (vanishing point, video 2026110811251900 frame 707) | | PROVISIONAL (measured on video 2026-12-16) |
+| Equidistant (fisheye) 120° model fits better than pinhole (bird's-eye render comparison) | | PROVISIONAL |
+| Road width of the class mat ≈ 0.25–0.28 m (two edge lines in one image row / BEV) | | PROVISIONAL (from video; owner to measure) |
+| Track recordings (owner): 1920×1080 H.264, avg 25 FPS, VFR (Δt σ ≈ 16.6 ms, 5–122 ms) | | VERIFIED-CODE (decoded 2026-12-16) |
 | Intrinsics, distortion, pitch/roll/yaw | — | UNKNOWN |
 | Camera-to-display latency ≈ 1.06 s with instructor code | | PROVISIONAL (stopwatch) |
 

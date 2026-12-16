@@ -70,3 +70,16 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Raw-byte stand tests (`RawOverrideEncoder`) still go through the heartbeat thread and
   its staleness rule; the only path that bypasses it is the deliberate `diff` case C
   (burst, hypothesis H1) and the `failsafe` silence (SR-10), both stand-only.
+
+## D-015 · 2026-12-16 · Proposed — Perception in bird's-eye view with an equidistant camera model
+- The lens is ~32 mm above the floor: the bottom image row is ~3–4 cm ahead and only
+  ~12 cm wide, so road edges appear only near the horizon. Image-space width priors failed
+  on the real videos; on a metric ground grid road width and marking width are constant.
+- Equidistant (fisheye) vs pinhole chosen by comparing bird's-eye renders of a straight-road
+  frame (parallel edges, even dash spacing). PROVISIONAL until checkerboard calibration.
+
+## D-016 · 2026-12-16 · Proposed — Markings inside the road: hole filling + width-checked bridging
+- Dashed centre lines become enclosed islands in BEV → filled. Thin continuous lines are
+  bridged only if the merged run matches the learned road width; generic gap bridging and
+  morphological closing are off because they also bridge solid edge lines between two
+  adjacent roads (observed on the real track).

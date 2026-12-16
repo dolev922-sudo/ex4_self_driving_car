@@ -8,7 +8,7 @@ version = "0.1.0"
 description = "Autonomous FPV micro RC car racing lab (Ex4 'The Amazing Race')"
 readme = "README.md"
 requires-python = ">=3.12"
-license = { file = "LICENSE" }
+license-files = ["LICENSE"]
 # Versions are lower bounds only until the laptop install test (D-002) pins them.
 dependencies = [
     "numpy>=2.0",
@@ -23,6 +23,6 @@ dev = ["pytest>=8"]
 where = ["src"]
 
 [tool.pytest.ini_options]
-pythonpath = ["src"]
+pythonpath = ["src", "tests"]
 testpaths = ["tests"]
 addopts = "-ra"

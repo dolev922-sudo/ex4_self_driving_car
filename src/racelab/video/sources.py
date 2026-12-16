@@ -77,6 +77,9 @@ class ThreadedSource:
             while not self._stop.is_set():
                 try:
                     got = self._read()
+                except StopIteration:
+                    self.stats.last_error = "end of stream"
+                    break
                 except Exception as e:
                     self.stats.errors += 1
                     self.stats.last_error = repr(e)
@@ -152,7 +155,7 @@ class PyAvSource(ThreadedSource):
                 "analyzeduration": "0"}
         self._container = av.open(self.url, options=opts, timeout=5.0)
         stream = self._container.streams.video[0]
-        stream.thread_type = "SLICE"  # frame threading adds whole frames of delay
+        stream.codec_context.thread_type = "SLICE"  # frame threading adds whole frames of delay
         stream.codec_context.thread_count = self.thread_count
         self._frames = self._container.decode(stream)
 

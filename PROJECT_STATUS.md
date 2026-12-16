@@ -3,8 +3,55 @@
 | Milestone | State | Date |
 |---|---|---|
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
-| M1 Hardware comms & latency | 🟨 software + mock HIL delivered — **awaiting approval for physical stand tests** | 2026-12-16 |
-| M2–M10 | ⬜ not started | |
+| M1 Hardware comms & latency | 🟨 software + mock HIL delivered; physical stand tests approved but **not yet run** (laptop not on the car Wi-Fi) | 2026-12-16 |
+| M2 Recorded video processing | ✅ delivered — **awaiting owner review of the overlay videos** | 2026-12-16 |
+| M3–M10 | ⬜ not started | |
+
+## M2 summary (2026-12-16, local session)
+
+Input: the 2 track videos found in the owner's OneDrive `ex4` folder
+(`2026110811251900.mp4`, `2026110811270800.mp4`; 1920×1080 H.264, ~25 FPS VFR, 712 / 736
+frames). The other two listed videos are not in that folder.
+
+### Delivered
+- `racelab.video.file_source`: frame iterator with real per-frame PTS (PyAV; OpenCV fallback).
+- `racelab.perception.camera`: flat-ground camera model, pinhole + equidistant (fisheye),
+  pitch from the horizon row. Config `configs/camera/xk6401_provisional.json` (PROVISIONAL).
+- `racelab.perception.classical`: colour-agnostic detector in bird's-eye view — self-learned
+  road appearance (Lab Gaussian from a seed patch), enclosed-hole filling for markings,
+  width-checked bridging of thin centre lines, row scan with boundary continuity, learned
+  road width, robust ridge-regularised quadratic fit, temporal smoothing, confidence.
+- `racelab.controllers.pure_pursuit`: Pure Pursuit + curvature/confidence speed planner,
+  rate limits; Wheel % = 50 + 50·steering, Speed % = 100·throttle (D-003).
+- `racelab.recording`: `frames.csv` (exactly `time,frame,wheel,speed`), `debug.csv`, overlay
+  renderer (yellow centreline; orange = low confidence; Wheel/Speed text; confidence bar).
+- `racelab.offline` + `scripts/process_video.py` → overlay.mp4, frames.csv, debug.csv,
+  metadata.json (input sha256, PTS stats, timings, config snapshot, git commit).
+
+### Results on the two real videos (measured 2026-12-16, laptop)
+| Video | Frames = CSV rows | Valid frames | Median conf | Perception median / p95 | Pipeline incl. 1080p decode+encode |
+|---|---|---|---|---|---|
+| 2026110811251900 | 712 = 712 | 88.9 % | 0.77 | 4.4 / 5.4 ms | 65 FPS |
+| 2026110811270800 | 736 = 736 | 88.7 % | 0.77 | 4.2 / 5.3 ms | 65 FPS |
+
+PTS: mean Δt 40.0 ms, σ ≈ 16.6 ms, min 5 ms, max 87–122 ms → VFR confirmed; CSV uses PTS.
+Note: OpenCV's container frame count for the 2nd video says 739, but 736 frames decode
+(both PyAV and OpenCV); CSV rows = decoded frames.
+
+**Quality (qualitative, no ground truth):** visual review of 24 sampled overlay frames: the
+centreline follows the road on straights and normal curves; known failures at junctions /
+crossings with extra markings (e.g. video 2 frame 480), and when the car points across
+the road. ~10 % of frames have confidence < 0.25 → speed recommendation 0. These are not
+accuracy numbers; an annotated real-frame set (M6) is needed for that.
+
+Outputs (git-ignored, on the laptop): `recordings/offline/m2_<video>/`.
+
+### Tests
+`python -m pytest -q` → **98 passed**. New: camera round-trips; detector known-answer tests
+on synthetic frames for 5 colour schemes × 3 offsets (centre within 2 cm, road width
+within 3 cm), heading, dashed centreline, noise-only input → invalid; Pure Pursuit
+known answers; end-to-end pipeline on a synthetic video (CSV header/rows/monotone time,
+overlay frame count).
 
 ## M1 summary (2026-12-16, local session on the owner's laptop)
 
@@ -91,16 +138,27 @@ successfully in the container. No product code exists yet.
 10. How will hardware tests be run: you run scripts locally and paste output, or attach the
     laptop to a Claude session via Remote Control?
 
-## Questions for the owner (M1)
+## Owner answers (2026-12-16)
 
-1. ★ Approve physical stand tests per `docs/HIL_STAND_PROCEDURE.md`? (one at a time,
-   starting with `diff`; I give you the exact command, you run it and confirm STAND.)
-2. ★ OK to create a project `.venv` and `pip install av` (PyAV) for the second latency
-   backend? (downloads from PyPI)
-3. Your laptop IP on the car Wi-Fi (`ipconfig`, while connected) for `--bind-ip`.
+- Approved everything for M1 and M2 ("יש אישור להכל"). Done: push of M1, project `.venv`
+  with `pip install -e .[video,dev]` (PyAV 19.1.0 works; OpenCV + PyAV backends dry-run OK).
+- Physical stand tests: approved, but the laptop was on home Wi-Fi (10.0.0.19) — the car
+  was not connected, so **none were run**. They need the owner at the car (STAND prompt).
+
+## Questions for the owner (open)
+
+1. ★ Review the overlay videos `recordings/offline/m2_*/overlay.mp4` — acceptable as the
+   M2 baseline?
+2. ★ Measure the road width of the mat with a ruler (current value 0.27 m is a
+   PROVISIONAL estimate from video; it is the single most important number).
+3. When at the car: run the stand tests (`docs/HIL_STAND_PROCEDURE.md`), starting with
+   `diff`. Note: the laptop has VMware virtual adapters (192.168.111.1, 192.168.204.1) —
+   relevant to hypothesis H3; pass `--bind-ip <laptop IP on the car Wi-Fi>` if needed.
+4. The other two videos (`Screen Recording …`, `WhatsApp Video …`) are not in the `ex4`
+   folder — where are they?
 
 ## Next step
 
-On approval → owner-run stand tests (diff → steer-sweep → throttle-steps → failsafe →
-latency), fill the latency table and calibration profile v2, then close M1 and start M2
-(recorded video processing).
+- Owner: review M2 overlays; measure road width; run the M1 stand tests at the car.
+- Next milestone on approval: **M3 Simulation** (vehicle model, planar renderer reusing
+  the camera model, procedural tracks, lap counter).

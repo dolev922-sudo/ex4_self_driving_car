@@ -43,3 +43,5 @@ docs, commits, UI in English.
   Physical runs only per `docs/HIL_STAND_PROCEDURE.md` with owner approval.
 - `python scripts/latency_g2g.py <fps|g2g> --backend <opencv|pyav>` — video latency (read-only).
 - `python -m racelab.hardware.mock_car` — standalone mock car (run from `src/` or after `pip install -e .`).
+- `.venv\Scripts\python.exe` — project venv (racelab installed editable, PyAV).
+- `python scripts/process_video.py <video> [--debug-mask]` — M2 offline overlay + CSV.

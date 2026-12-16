@@ -1,6 +1,6 @@
 # Project Plan — Autonomous Racing Lab (Ex4)
 
-Status: **Milestone 0 delivered, awaiting approval.** Every milestone ends with tests,
+Status: **M2 delivered (awaiting owner review); M1 physical stand tests pending.** Every milestone ends with tests,
 documentation updates, a commit and a stop for owner approval.
 
 ## Priority classes
