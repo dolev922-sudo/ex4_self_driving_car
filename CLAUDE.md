@@ -11,6 +11,12 @@ docs, commits, UI in English.
 2. Work on one milestone only; end each with tests, docs, status update, commit, then
    **stop for approval**.
 
+## Sync between cloud and local sessions
+- GitHub is the single source of truth. Work in only one session (cloud or local) at a time.
+- At the start of every session: `git pull` on the dev branch before any change.
+- At the end of every milestone (after owner approval): commit and push to the dev branch.
+- Large media (videos, datasets, models) is never synced via Git; it stays on the owner's laptop.
+
 ## Hard rules
 - Never activate the physical car without explicit owner approval and safe-environment
   confirmation. Stand (wheels off ground) first. No auto-resume after faults.
