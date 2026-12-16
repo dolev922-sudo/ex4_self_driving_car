@@ -1,0 +1,197 @@
+"""Live control session: plant -> perception -> controller / manual -> safety -> plant.
+
+One control thread; everything the UI needs is published to latest-value slots (no
+queues on the live path, D-005). UI actions call thread-safe methods. Every command goes
+through the safety supervisor; faults latch and need an explicit acknowledge (SR-08).
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from dataclasses import dataclass
+
+import cv2
+import numpy as np
+
+from racelab.controllers.base import ControllerParams, NominalModel
+from racelab.controllers.classical import CONTROLLERS
+from racelab.controllers.pure_pursuit import speed_percent, wheel_percent
+from racelab.core.clock import now
+from racelab.core.latest import LatestValue
+from racelab.core.types import ApprovedCommand, Command
+from racelab.perception.classical import ClassicalLaneDetector, DetectorParams
+from racelab.recording.overlay import draw_overlay
+from racelab.safety.supervisor import SafetyLimits, SafetyState, SafetySupervisor
+
+MANUAL_TIMEOUT_S = 0.3   # a joystick value older than this counts as "released"
+
+
+@dataclass
+class SessionConfig:
+    max_throttle: float = 0.3          # car default (SafetyLimits); sim may raise it
+    max_frame_age_s: float = 0.5
+    video_latency_estimate_s: float = 0.10   # ASSUMPTION until measured (M1 g2g)
+    jpeg_quality: int = 75
+    realtime: bool = True              # sim: pace to wall clock
+
+
+class LiveSession:
+    def __init__(self, plant, config: SessionConfig | None = None,
+                 command_slot: LatestValue[ApprovedCommand] | None = None,
+                 controller: str = "pure_pursuit", controller_specs: dict | None = None) -> None:
+        self.plant = plant
+        self.cfg = config or SessionConfig()
+        self.slot = command_slot if command_slot is not None else LatestValue()
+        self.supervisor = SafetySupervisor(self.slot, SafetyLimits(max_throttle=self.cfg.max_throttle,
+                                                                   max_frame_age_s=self.cfg.max_frame_age_s))
+        self.detector = ClassicalLaneDetector(plant.camera, DetectorParams(work_width=640))
+        self.specs = controller_specs or {}
+        self.mode = "auto"
+        self._lock = threading.Lock()
+        self._plant_lock = threading.Lock()
+        self._manual = (Command.stop(), -1e9)
+        self.controller = self._make_controller(controller)
+        self.jpeg: LatestValue[bytes] = LatestValue()
+        self.telemetry: LatestValue[dict] = LatestValue()
+        self._stop_evt = threading.Event()
+        self._thread = threading.Thread(target=self._run, name="live-control", daemon=True)
+        self.loop_hz = 0.0
+        self._last_frame_wall: float | None = None
+
+    # ------------------------------------------------------------------ setup
+    def _make_controller(self, name: str):
+        spec = self.specs.get(name, {})
+        cp = ControllerParams(**spec.get("params", {}))
+        cp.video_latency_s = self.cfg.video_latency_estimate_s
+        cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
+        from racelab.benchmark.run import GAINS
+        return CONTROLLERS[name](cp, GAINS[name](**spec.get("gains", {})))
+
+    def start(self) -> "LiveSession":
+        self.plant.start()
+        self._thread.start()
+        return self
+
+    def close(self) -> None:
+        self.supervisor.disarm("session closed")
+        self._stop_evt.set()
+        self._thread.join(timeout=2.0)
+        self.plant.close()
+
+    # ------------------------------------------------------------------ UI actions
+    def arm(self) -> None:
+        """Arm only with live video: arming before the first frame would latch a
+        stale-frame fault immediately, so it is refused with a clear reason instead."""
+        if self._last_frame_wall is None or now() - self._last_frame_wall > self.cfg.max_frame_age_s:
+            raise RuntimeError("no recent camera frame - check the video stream before starting")
+        self.controller.reset()
+        self.supervisor.arm(authorized=True, reason="ui start")
+
+    def disarm(self) -> None:
+        self.supervisor.disarm("ui stop")
+
+    def estop(self) -> None:
+        self.supervisor.estop("ui e-stop")
+
+    def acknowledge(self) -> None:
+        self.supervisor.acknowledge("ui acknowledge")
+
+    def set_mode(self, mode: str) -> None:
+        if mode not in ("auto", "manual"):
+            raise ValueError(mode)
+        with self._lock:
+            self.mode = mode
+            self._manual = (Command.stop(), -1e9)
+            self.controller.reset()
+
+    def set_controller(self, name: str) -> None:
+        if name not in CONTROLLERS:
+            raise ValueError(name)
+        if self.supervisor.state == SafetyState.ARMED:
+            raise RuntimeError("stop the car before switching controllers")
+        with self._lock:
+            self.controller = self._make_controller(name)
+
+    def joystick(self, steering: float, throttle: float) -> None:
+        c = Command(float(np.clip(steering, -1, 1)), float(np.clip(throttle, 0, 1)))
+        with self._lock:
+            self._manual = (c, now())
+
+    def reset_plant(self, new_track: bool = False, random_style: bool | None = None) -> None:
+        if self.supervisor.state == SafetyState.ARMED:
+            raise RuntimeError("stop the car before resetting")
+        with self._plant_lock, self._lock:
+            self.plant.reset(new_track=new_track, random_style=random_style)
+            self.controller.reset()
+
+    # ------------------------------------------------------------------ loop
+    def _run(self) -> None:
+        cmd = Command.stop()
+        last_idx = -1
+        est = None
+        out = None
+        t_prev = time.perf_counter()
+        period = getattr(self.plant, "period", 0.05)
+        while not self._stop_evt.is_set():
+            t_loop = time.perf_counter()
+            with self._plant_lock:           # UI actions never wait for a camera frame
+                obs = self.plant.tick(cmd)
+                t = self.plant.now()
+                info = self.plant.info()
+            with self._lock:
+                mode, manual = self.mode, self._manual
+                ctrl = self.controller
+            perc_ms = ctrl_ms = 0.0
+            if obs is not None and obs.index != last_idx:
+                last_idx = obs.index
+                self._last_frame_wall = now()
+                t0 = time.perf_counter()
+                est = self.detector.detect(obs.image)
+                t1 = time.perf_counter()
+                perc_ms = 1000 * (t1 - t0)
+                age_est = (t - obs.t_receive) + self.cfg.video_latency_estimate_s
+                out = ctrl.step(est.center_xz[:, 0], est.center_xz[:, 1],
+                                est.confidence if est.valid else 0.0, t, frame_age_s=age_est)
+                ctrl_ms = 1000 * (time.perf_counter() - t1)
+            if mode == "manual":
+                mc, mt = manual
+                request = mc if now() - mt <= MANUAL_TIMEOUT_S else Command(mc.steering, 0.0)
+            else:
+                request = out.command if out is not None else Command.stop()
+            frame_age = None if obs is None else t - obs.t_receive
+            ac = self.supervisor.process(request, frame_age_s=frame_age)
+            cmd = ac.command
+            if obs is not None and est is not None:
+                self._publish(obs, est, cmd, mode, info, perc_ms, ctrl_ms, frame_age)
+            dt = time.perf_counter() - t_prev
+            t_prev = time.perf_counter()
+            self.loop_hz = 0.9 * self.loop_hz + 0.1 * (1.0 / dt if dt > 0 else 0.0)
+            if getattr(self.plant, "kind", "") == "sim" and self.cfg.realtime:
+                rest = period - (time.perf_counter() - t_loop)
+                if rest > 0:
+                    time.sleep(rest)
+
+    def _publish(self, obs, est, cmd, mode, info, perc_ms, ctrl_ms, frame_age) -> None:
+        st = self.supervisor.state
+        img = draw_overlay(obs.image, est.center_px, wheel_percent(cmd), speed_percent(cmd),
+                           est.confidence, est.valid, est.left_px, est.right_px,
+                           info=f"{mode.upper()} {self.controller.name} {st.value}")
+        ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.cfg.jpeg_quality])
+        if ok:
+            self.jpeg.publish(buf.tobytes())
+        self.telemetry.publish({
+            "t": round(self.plant.now(), 3), "plant": getattr(self.plant, "kind", "?"),
+            "state": st.value, "fault_reason": self.supervisor.fault_reason, "mode": mode,
+            "controller": self.controller.name, "steering": round(cmd.steering, 3),
+            "throttle": round(cmd.throttle, 3), "wheel_pct": round(wheel_percent(cmd), 1),
+            "speed_pct": round(speed_percent(cmd), 1), "confidence": round(float(est.confidence), 3),
+            "valid": bool(est.valid), "frame_index": obs.index,
+            "frame_age_ms": None if frame_age is None else round(1000 * frame_age, 1),
+            "perception_ms": round(perc_ms, 2), "control_ms": round(ctrl_ms, 2),
+            "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle, **info,
+        })
+
+    def status(self) -> dict:
+        return self.telemetry.get() or {"state": self.supervisor.state.value, "mode": self.mode,
+                                        "controller": self.controller.name}

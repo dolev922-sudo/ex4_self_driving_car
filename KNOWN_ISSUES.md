@@ -56,6 +56,12 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-19 Sim realism gaps: flat world, plain backdrop (no people/furniture/glare), no
   junctions or overlapping roads, kinematic (no slip) vehicle; vehicle/latency parameters
   are ASSUMPTION. Sim results do not predict physical performance until calibrated (M9).
+- KI-21 M4 held-out benchmark: best 94.0 % clean races (target 95 %). Remaining failures
+  are perception dropouts on random-colour mats (see KI-18); fix belongs to M6.
+- KI-22 Controller nominal model (steer full-scale 25°, dead-zone 0.08, motor lag) is
+  PROVISIONAL; tuned gains in `configs/controllers/` are sim-tuned and must be re-checked
+  at low speed on the real car.
+- KI-23 `fastapi.testclient` warns that `httpx` use is deprecated (Starlette); harmless.
 - KI-20 Sim speed: 640×360 frames with artefacts render at ~80 FPS and the closed loop
   runs at ~2× real time (perception-bound); 1000+ FPS only for physics / camera-less env /
   320×180 clean rendering.

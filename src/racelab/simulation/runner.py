@@ -13,7 +13,9 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from racelab.controllers.pure_pursuit import PurePursuit, PurePursuitParams, speed_percent, wheel_percent
+from racelab.controllers.base import ControllerParams, PathController
+from racelab.controllers.classical import PurePursuitController
+from racelab.controllers.pure_pursuit import speed_percent, wheel_percent
 from racelab.core.latest import LatestValue
 from racelab.core.types import Command
 from racelab.perception.classical import ClassicalLaneDetector, DetectorParams
@@ -45,18 +47,32 @@ class EpisodeResult:
 
 
 def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = True,
-                target_laps: int | None = None, pp_params: PurePursuitParams | None = None,
+                target_laps: int | None = None, controller: PathController | None = None,
                 det_params: DetectorParams | None = None, max_throttle: float = 0.5,
-                video_path: str | Path | None = None, s0: float = 0.0) -> EpisodeResult:
+                video_path: str | Path | None = None, s0: float = 0.0,
+                assumed_video_latency: float | None = None, deadline_ms: float = 50.0) -> EpisodeResult:
+    """One closed-loop episode.
+
+    ``assumed_video_latency`` is what the operator measured/configured (default: the sim's
+    true value, i.e. a perfect measurement). The controller's frame-age estimate is
+    ``now - t_receive + assumed_video_latency``, exactly what the live system can compute.
+    """
     det_params = det_params or DetectorParams(work_width=env.cfg.width)
     det = ClassicalLaneDetector(env.cam, det_params)
-    pp = PurePursuit(pp_params, env.cam.camera_ahead_of_rear_axle_m)
+    lat_assumed = env.cfg.video_latency if assumed_video_latency is None else assumed_video_latency
+    if controller is None:
+        cp = ControllerParams(video_latency_s=lat_assumed)
+        cp.model.camera_ahead_m = env.cam.camera_ahead_of_rear_axle_m
+        controller = PurePursuitController(cp)
+    controller.reset()
     slot: LatestValue = LatestValue()
     sup = SafetySupervisor(slot, SafetyLimits(max_throttle=max_throttle, max_frame_age_s=0.5))
     obs = env.reset(s0)
     sup.arm(authorized=True, reason="simulation")
     writer = None
-    trail, lat, speeds, t_perc = [], [], [], []
+    trail, lat, speeds, t_perc, t_ctrl = [], [], [], [], []
+    statuses: dict[str, int] = {}
+    deadline_misses = 0
     last_idx = -1
     cmd = Command.stop()
     stop_reason = "time"
@@ -67,15 +83,21 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
             last_idx = obs.index
             t0 = time.perf_counter()
             est = det.detect(obs.image)
-            t_perc.append(time.perf_counter() - t0)
-            res = pp.step(est.center_xz[:, 0], est.center_xz[:, 1],
-                          est.confidence if est.valid else 0.0, env.t)
-            ac = sup.process(res.command, frame_age_s=env.t - obs.pts)
+            t1 = time.perf_counter()
+            age = env.t - obs.t_receive + lat_assumed
+            out = controller.step(est.center_xz[:, 0], est.center_xz[:, 1],
+                                  est.confidence if est.valid else 0.0, env.t, frame_age_s=age)
+            t_ctrl.append(time.perf_counter() - t1)
+            t_perc.append(t1 - t0)
+            if (time.perf_counter() - t0) * 1000 > deadline_ms:
+                deadline_misses += 1
+            statuses[out.status] = statuses.get(out.status, 0) + 1
+            ac = sup.process(out.command, frame_age_s=env.t - obs.t_receive)
             cmd = ac.command
-            if writer is not None or video_path:
-                writer = _write_frame(writer, video_path, env, obs, est, cmd, trail)
+            if video_path:
+                writer = _write_frame(writer, video_path, env, obs, est, cmd, trail, controller.name)
         elif obs is None:
-            cmd = sup.process(Command.stop(), frame_age_s=None).command if sup.state != SafetyState.ARMED else Command.stop()
+            cmd = Command.stop()
         obs = env.step(cmd)
         n += 1
         gt = env.ground_truth()
@@ -104,13 +126,18 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
         mean_speed=float(np.mean(speeds)) if speeds else 0.0, frames=n,
         perception_ms_median=float(1000 * np.median(t_perc)) if t_perc else 0.0,
         wall_s=wall, sim_fps=n / wall if wall > 0 else 0.0, safety_state=sup.state.value,
-        stop_reason=stop_reason)
+        stop_reason=stop_reason,
+        extra={"controller": controller.name, "status_counts": statuses,
+               "control_ms_p95": float(1000 * np.percentile(t_ctrl, 95)) if t_ctrl else 0.0,
+               "safety_faults": sum(1 for tr in sup.transitions if tr.dst == SafetyState.FAULT),
+               "deadline_misses": deadline_misses, "control_cycles": len(t_ctrl),
+               "fault_reason": sup.fault_reason})
 
 
-def _write_frame(writer, path, env: SimEnv, obs, est, cmd, trail):
+def _write_frame(writer, path, env: SimEnv, obs, est, cmd, trail, ctrl_name=""):
     img = draw_overlay(obs.image, est.center_px, wheel_percent(cmd), speed_percent(cmd),
                        est.confidence, est.valid, est.left_px, est.right_px,
-                       info=f"SIM t={env.t:5.2f}s laps={env.laps.laps}")
+                       info=f"SIM {ctrl_name} t={env.t:5.2f}s laps={env.laps.laps}")
     gt = env.ground_truth()
     top = draw_topdown(env.world, (gt.x, gt.y, gt.yaw), env.vehicle.footprint(), trail[-400:],
                        size=img.shape[0])

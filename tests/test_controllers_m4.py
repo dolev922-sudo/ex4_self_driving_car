@@ -1,0 +1,112 @@
+"""M4 controllers: sign conventions, latency compensation, hold/lost, speed planner."""
+
+import math
+
+import numpy as np
+import pytest
+
+from racelab.controllers.base import ControllerParams, NominalModel, PathController
+from racelab.controllers.classical import CONTROLLERS, make_controller
+from racelab.core.types import Command
+
+Z = np.linspace(0.06, 0.55, 30)
+NAMES = list(CONTROLLERS)
+
+
+def params(**kw):
+    cp = ControllerParams(compensate_latency=False, steer_rate_per_s=1e9, throttle_rate_per_s=1e9, **kw)
+    cp.model = NominalModel(camera_ahead_m=0.0)
+    return cp
+
+
+def first(name, x, z=Z, conf=0.9, **kw):
+    c = make_controller(name, params(**kw))
+    return c.step(x, z, conf, 0.0, frame_age_s=0.0)
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_straight_centred_path_gives_straight_wheels(name):
+    out = first(name, np.zeros_like(Z))
+    assert abs(out.command.steering) < 0.02 and out.command.throttle > 0.2 and out.status == "ok"
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("side", [-1, 1])
+def test_offset_and_curve_steer_towards_the_path(name, side):
+    assert np.sign(first(name, side * 0.05 + 0 * Z).command.steering) == side      # path to the side
+    assert np.sign(first(name, side * 1.5 * Z ** 2).command.steering) == side      # curve to the side
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_tighter_curve_is_slower(name):
+    gentle = first(name, 0.5 * Z ** 2, v_cap_mps=0.8, latency_speed_k=0.0)
+    tight = first(name, 3.0 * Z ** 2, v_cap_mps=0.8, latency_speed_k=0.0)
+    assert tight.v_ref < gentle.v_ref
+
+
+def test_latency_cap_reduces_speed():
+    fast = first("pure_pursuit", np.zeros_like(Z), v_cap_mps=0.8, latency_speed_k=0.09, video_latency_s=0.05)
+    slow = first("pure_pursuit", np.zeros_like(Z), v_cap_mps=0.8, latency_speed_k=0.09, video_latency_s=0.30)
+    assert slow.v_ref < fast.v_ref
+
+
+def test_dead_reckoning_signs():
+    c = make_controller("pure_pursuit", params(actuator_latency_s=0.0))
+    for k in range(20):                       # 1 s of right steering at half throttle
+        c._record(k * 0.05, Command(1.0, 0.5))
+    dx, dz, dyaw = c._predict_motion(1.0, 1.1)
+    assert dz > 0 and dyaw > 0 and dx > 0     # forward, turning right
+
+
+def test_compensation_moves_path_against_ego_motion():
+    """Driving straight for the latency means the seen path is closer than it was."""
+    cp = params(video_latency_s=0.2, actuator_latency_s=0.0)
+    cp.compensate_latency = True
+    c = make_controller("pure_pursuit", cp)
+    for k in range(40):
+        c._record(k * 0.05, Command(0.0, 0.6))
+    x = np.full_like(Z, 0.03)
+    out = c.step(x, Z, 0.9, 2.0, frame_age_s=0.2)
+    assert out.path_xz[:, 1].min() < Z.min() - 0.02
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_hold_then_lost(name):
+    c = make_controller(name, params(hold_s=0.3, video_latency_s=0.0))
+    ok = c.step(0.02 + 0 * Z, Z, 0.9, 0.0, frame_age_s=0.0)
+    assert ok.status == "ok"
+    hold = c.step(np.array([]), np.array([]), 0.0, 0.1, frame_age_s=0.0)
+    assert hold.status == "hold" and hold.command.throttle > 0
+    lost = c.step(np.array([]), np.array([]), 0.0, 0.6, frame_age_s=0.0)
+    assert lost.status == "lost" and lost.command.throttle == 0.0
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_nan_points_are_ignored(name):
+    x = np.zeros_like(Z)
+    x[::3] = np.nan
+    out = first(name, x)
+    assert out.command.is_finite() and out.status == "ok"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_rate_limits_and_bounds(name):
+    cp = params()
+    cp.steer_rate_per_s = 2.0
+    c = make_controller(name, cp)
+    c.step(np.zeros_like(Z), Z, 0.9, 0.0, frame_age_s=0.0)
+    out = c.step(0.3 * Z ** 0 + 2.0 * Z ** 2, Z, 0.9, 0.05, frame_age_s=0.0)
+    assert out.command.steering <= 2.0 * 0.05 + 1e-9
+    assert -1.0 <= out.command.steering <= 1.0 and 0.0 <= out.command.throttle <= 1.0
+
+
+def test_steering_mapping_uses_profile_full_scale_not_constant():
+    m = NominalModel(steer_full_scale_deg=10.0)
+    assert m.steering_for(math.radians(5)) == pytest.approx(0.5)
+    assert m.steering_for(math.radians(30)) == 1.0
+    assert m.throttle_for(0.0) == 0.0 and m.speed_for(m.throttle_for(0.4)) == pytest.approx(0.4)
+
+
+def test_base_is_abstract():
+    with pytest.raises(NotImplementedError):
+        PathController(params()).step(np.zeros_like(Z), Z, 0.9, 0.0, 0.0)

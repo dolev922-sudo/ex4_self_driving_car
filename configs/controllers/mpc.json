@@ -1,0 +1,22 @@
+{
+  "name": "mpc",
+  "params": {
+    "v_cap_mps": 0.31620428447537385,
+    "a_lat_max": 2.4104136304444337,
+    "latency_speed_k": 0.11758105716438963
+  },
+  "gains": {
+    "q_lat": 568.9540309699705,
+    "q_head": 10.778688152443738,
+    "r_rate": 2.2694888619752045,
+    "horizon": 9
+  },
+  "status": "TUNED IN SIM (benchmark v1, tuning suite only)",
+  "tuning": {
+    "suite": "tuning",
+    "n": 16,
+    "budget": 24,
+    "race_s": 30.0,
+    "date": "2026-12-16"
+  }
+}

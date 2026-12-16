@@ -1,0 +1,20 @@
+{
+  "name": "pure_pursuit",
+  "params": {
+    "v_cap_mps": 0.6207522314873231,
+    "a_lat_max": 2.8317663515236333,
+    "latency_speed_k": 0.0792743299521522
+  },
+  "gains": {
+    "lookahead_m": 0.16719830933309648,
+    "lookahead_per_mps": 0.05809322990982596
+  },
+  "status": "TUNED IN SIM (benchmark v1, tuning suite only)",
+  "tuning": {
+    "suite": "tuning",
+    "n": 16,
+    "budget": 24,
+    "race_s": 30.0,
+    "date": "2026-12-16"
+  }
+}

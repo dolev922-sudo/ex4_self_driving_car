@@ -9,14 +9,14 @@ Requirement IDs refer to `docs/SRS.md`.
 | FR-02 | To-Do 2: SRS | `docs/SRS.md` | — | v0.1 draft | 🟨 |
 | FR-03 | To-Do 3: simulator review | `docs/SIMULATOR_REVIEW.md` | — | v0.1 | 🟨 (awaiting D-001 approval) |
 | FR-04 | To-Do 4 / Guideline 2b: simulation close to real | M3 `racelab.simulation` (shared `CameraModel`, artefacts) | `test_sim_env`, `test_sim_track_vehicle` | side-by-side frame (local, not committed), PROJECT_STATUS M3 | 🟨 (parameters ASSUMPTION until calibrated) |
-| FR-05 | To-Do 5: control loop in simulation | M3 `simulation.runner` (M2 perception + PP + safety), M4 | `test_closed_loop_oval_lap_without_departure`, `scripts/sim_run.py` batches | PROJECT_STATUS M3 results | 🟨 |
+| FR-05 | To-Do 5: control loop in simulation | M3 `simulation.runner`, M4 `controllers/` (PP/PID/MPC) + `benchmark/` | `test_controllers_m4`, `test_benchmark_live`, `scripts/benchmark.py` | `docs/BENCHMARK_V1.md` (94 % clean, held-out) | 🟨 |
 | FR-06 | To-Do 6 / Guideline 2a: real video overlay | `racelab.offline`, `perception.classical`, `recording.overlay` | `test_offline_pipeline`, `test_classical_perception` | `recordings/offline/m2_*` (2 real videos) | 🟨 (awaiting owner review) |
 | FR-07 | To-Do 7: training mechanism & benchmark | M4 (Optuna), M6, M7 | training smoke tests | benchmark tables | ⬜ |
 | FR-08 | To-Do 8: testing strategy | `docs/TESTING_STRATEGY.md` | — | v0.1 | 🟨 |
 | FR-09 | To-Do 9: races recorded (orig, overlay, CSV at original rate) | M2 `frames.csv` (PTS, one row per frame) + overlay; live recording M9 | `test_offline_pipeline` | CSV rows = frames (712/712, 736/736) | 🟨 (offline part done) |
 | FR-10 | To-Do 10: recorded class demo | M10 | — | demo video | ⬜ |
 | FR-11 | To-Do 11: results description | M10 report | — | report | ⬜ |
-| FR-12 | Requirement 2: smartphone web app (KISS) | M4 minimal, M8 full | Playwright | screenshots | ⬜ |
+| FR-12 | Requirement 2: smartphone web app (KISS) | M4 minimal Live page (`web/`, responsive), M8 full | `test_web_api_and_websocket`; Playwright in M8 | browser check (sim) in PROJECT_STATUS M4 | 🟨 |
 | FR-13 | Guidelines 1,3,4: autonomous ≥1 lap < 60 s, physical | M9 | HIL ladder | race recording | ⬜ |
 | FR-14 | Guideline 1: track may change | M2 colour-agnostic detector, M6, sim colour suite | `test_classical_perception` (5 colour schemes, synthetic) | pytest | 🟨 |
 | FR-15–24 | Project brief extensions | see `PROJECT_PLAN.md` | — | — | ⬜ |

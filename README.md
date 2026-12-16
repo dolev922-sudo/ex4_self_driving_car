@@ -26,8 +26,20 @@ Out of scope: reverse driving, obstacle avoidance, roads without visible boundar
 cloud services.
 
 ## Status
-Milestone 0 (research & planning) — see [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
-No runnable product code yet.
+M1–M4 delivered in software (physical car tests pending owner) — see
+[`PROJECT_STATUS.md`](PROJECT_STATUS.md).
+
+## Quick start (Windows, project venv)
+```powershell
+py -3.13 -m venv .venv
+.venv\Scripts\python.exe -m pip install -e .[video,web,dev]
+.venv\Scripts\python.exe -m pytest -q
+.venv\Scripts\python.exe scripts/live_server.py --sim        # Live page: http://127.0.0.1:8000
+```
+Other tools: `scripts/process_video.py` (recorded video → overlay + CSV),
+`scripts/sim_run.py` / `scripts/sim_drive.py` (simulator), `scripts/benchmark.py`
+(controller tuning + held-out benchmark), `scripts/stand_test.py` (car on a stand — only
+per `docs/HIL_STAND_PROCEDURE.md`).
 
 ## Documents
 | Doc | Content |
@@ -43,6 +55,8 @@ No runnable product code yet.
 | [DECISIONS.md](DECISIONS.md) | Decision log |
 | [REQUIREMENTS_TRACEABILITY.md](REQUIREMENTS_TRACEABILITY.md) | Assignment → evidence |
 | [KNOWN_ISSUES.md](KNOWN_ISSUES.md) | Issues, missing materials |
+| [docs/BENCHMARK_V1.md](docs/BENCHMARK_V1.md) | Classical controller benchmark (sim) |
+| [docs/HIL_STAND_PROCEDURE.md](docs/HIL_STAND_PROCEDURE.md) | Stand-test procedure for the real car |
 
 ## Attribution
 Hardware protocol knowledge derives from the instructor's reference implementation

@@ -96,3 +96,30 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   and commands act after `actuator_latency`. Both are ASSUMPTION (0.10 s / 0.03 s) until
   the M1 g2g measurement; the instructor code suggested ~1 s (KI-2), so batches must be
   re-run with the measured value.
+
+## D-019 · 2026-12-16 · Proposed — One control pipeline for all classical controllers
+- PP, PID and MPC differ only in the steering law. Confidence gate with a short blind
+  "hold" (≤ 0.35 s, reduced speed), latency compensation, speed planner, command mapping
+  and rate limits are shared (`controllers/base.py`), so the benchmark compares steering
+  laws, not plumbing.
+- Latency compensation dead-reckons the controller's *own command history* through a
+  nominal kinematic model over (estimated frame age + actuator latency). No ground truth.
+  The frame age is `now - t_receive + configured video latency` — what the live system
+  can compute; the configured latency comes from the M1 g2g measurement.
+
+## D-020 · 2026-12-16 · Proposed — Benchmark v1: randomized held-out suite, lexicographic ranking
+- Tuning and held-out scenarios come from disjoint seed ranges; tuners see only tuning
+  seeds. Each scenario randomizes track, mat colours, latencies (0.08–0.30 s), latency
+  estimate error (±20 %), steering asymmetry/trim, top speed, dead-zone, motor lag,
+  understeer and frame drops. Race = 60 s standing start; clean = ≥ 1 lap, no departure,
+  no safety fault. Ranking = PROJECT_PLAN policy (safety, retention, first lap, laps/60 s,
+  best lap, deadline misses, then simplicity).
+- Random search instead of Optuna (not installed); same role as the "training mechanism".
+
+## D-021 · 2026-12-16 · Proposed — Live page: refuse to arm without live video
+- `LiveSession.arm()` raises if no camera frame arrived within `max_frame_age_s`.
+  Arming first would latch a stale-frame FAULT immediately (found by a test); refusing
+  gives the operator a clear message instead. The supervisor still faults on stale video
+  once armed. Real-car mode needs `--car --i-confirm-safe-environment`, typing `CAR`, and
+  a confirmation in the page; it starts DISARMED (stop packets only). Server binds
+  127.0.0.1 by default.

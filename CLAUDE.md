@@ -47,3 +47,5 @@ docs, commits, UI in English.
 - `python scripts/process_video.py <video> [--debug-mask]` — M2 offline overlay + CSV.
 - `python scripts/sim_run.py --track proc --seeds 0-9 [--random-style] [--latency 0.2] [--video]` — M3 headless closed-loop batches; `--bench` for FPS.
 - `python scripts/sim_drive.py` — M3 interactive simulator (P = autopilot).
+- `python scripts/benchmark.py [--no-tune] [--heldout-n 50]` — M4 tune + held-out benchmark (configs/controllers/*.json).
+- `python scripts/live_server.py --sim` → http://127.0.0.1:8000 — M4 Live page (sim). Real car: `--car --i-confirm-safe-environment` only with owner approval.

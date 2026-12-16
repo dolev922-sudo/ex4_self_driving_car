@@ -1,0 +1,131 @@
+"""Plants for the live session: the simulator, or the real car (video + UDP heartbeat).
+
+A plant hides where frames come from and where approved commands go:
+
+* ``tick(cmd)`` - advance/wait one control period, return the newest delivered frame
+  (or None). The sim steps physics; the car only waits for the next camera frame
+  (approved commands reach the car through the supervisor's output slot, which the
+  heartbeat thread reads on its own - D-004).
+* ``now()``     - the plant clock (sim time / monotonic).
+* ``info()``    - display-only extras (sim: laps, on-road from the evaluator).
+"""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+from racelab.core.clock import now
+from racelab.core.latest import LatestValue
+from racelab.core.types import ApprovedCommand, Command, Frame
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+class SimPlant:
+    kind = "sim"
+
+    def __init__(self, seed: int = 3, random_style: bool = False, video_latency: float = 0.10,
+                 oval_track: bool = False) -> None:
+        self.seed, self.random_style, self.video_latency, self.oval_track = seed, random_style, video_latency, oval_track
+        self._build()
+
+    def _build(self) -> None:
+        import numpy as np
+
+        from racelab.perception.camera import CameraModel
+        from racelab.simulation.env import SimConfig, SimEnv
+        from racelab.simulation.track import TrackStyle, generate, oval
+        self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
+        style = TrackStyle.random(np.random.default_rng(self.seed)) if self.random_style else TrackStyle()
+        track = oval(style=style) if self.oval_track else generate(self.seed, style=style)
+        self.env = SimEnv(track, self.camera, config=SimConfig(video_latency=self.video_latency), seed=self.seed)
+        self.period = 1.0 / self.env.cfg.camera_fps
+        self._obs = self.env.reset()
+
+    def start(self) -> "SimPlant":
+        return self
+
+    def reset(self, new_track: bool = False, random_style: bool | None = None) -> None:
+        if random_style is not None:
+            self.random_style = random_style
+        if new_track:
+            self.seed += 1
+        self._build()
+
+    def tick(self, cmd: Command) -> Frame | None:
+        self._obs = self.env.step(cmd)
+        return self._obs
+
+    def now(self) -> float:
+        return self.env.t
+
+    def info(self) -> dict:
+        gt = self.env.ground_truth()   # display only (evaluator side), never given to the controller
+        return {"laps": self.env.laps.laps, "lap_times": [round(x, 2) for x in self.env.laps.lap_times],
+                "on_road": gt.on_road, "departures": self.env.laps.departures,
+                "track": self.env.track.name, "speed_mps": round(gt.v, 3)}
+
+    def close(self) -> None:
+        pass
+
+
+class CarPlant:
+    """Real car: threaded video source + heartbeat thread reading ``command_slot``.
+
+    Nothing is transmitted except through the heartbeat, which sends *stop* whenever the
+    supervisor's latest approved command is stale (SR-05). Construction does not move the
+    car: the supervisor starts DISARMED and publishes stop.
+    """
+
+    kind = "car"
+
+    def __init__(self, command_slot: LatestValue[ApprovedCommand], source=None, heartbeat=None,
+                 backend: str = "pyav", url: str | None = None, bind_ip: str | None = None,
+                 target: tuple[str, int] | None = None, period_s: float = 0.05) -> None:
+        from racelab.calibration import ActuatorProfile
+        from racelab.hardware.udp_link import DEFAULT_CAR_ADDR, HeartbeatSender, PacketEncoder
+        from racelab.perception.camera import CameraModel
+        from racelab.video.sources import DEFAULT_RTSP_URL, make_source
+        self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
+        self.period = period_s
+        self.source = source if source is not None else make_source(backend, url or DEFAULT_RTSP_URL)
+        if heartbeat is None:
+            profile = ActuatorProfile.load(ROOT / "configs/vehicles/xk6401_provisional.json")
+            heartbeat = HeartbeatSender(command_slot, PacketEncoder(profile), target or DEFAULT_CAR_ADDR,
+                                        bind_ip=bind_ip)
+        self.heartbeat = heartbeat
+        self._last_idx = -1
+
+    def start(self) -> "CarPlant":
+        self.heartbeat.start()
+        self.source.start()
+        return self
+
+    def reset(self, **_) -> None:
+        pass
+
+    def tick(self, cmd: Command) -> Frame | None:
+        t_end = now() + self.period * 2
+        while now() < t_end:
+            f = self.source.latest()
+            if f is not None and f.index != self._last_idx:
+                self._last_idx = f.index
+                return f
+            time.sleep(0.003)
+        return self.source.latest()
+
+    def now(self) -> float:
+        return now()
+
+    def info(self) -> dict:
+        st = self.heartbeat.stats
+        return {"heartbeat_sent": st.sent, "heartbeat_stop_sent": st.stop_sent,
+                "heartbeat_stale_ticks": st.stale_ticks, "heartbeat_errors": st.send_errors,
+                "video_frames": self.source.stats.frames, "video_error": self.source.stats.last_error}
+
+    def close(self) -> None:
+        try:
+            self.source.close()
+        finally:
+            self.heartbeat.close()

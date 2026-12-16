@@ -5,8 +5,50 @@
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
 | M1 Hardware comms & latency | 🟨 software + mock HIL delivered; physical stand tests approved but **not yet run** (laptop not on the car Wi-Fi) | 2026-12-16 |
 | M2 Recorded video processing | ✅ delivered — **awaiting owner review of the overlay videos** | 2026-12-16 |
-| M3 Simulation | ✅ delivered — **awaiting owner approval** | 2026-12-16 |
-| M4–M10 | ⬜ not started | |
+| M3 Simulation | ✅ approved (owner started M4) | 2026-12-16 |
+| M4 Classical driving | ✅ delivered — **awaiting owner approval** (sim target 95 % not met: 94 %) | 2026-12-16 |
+| M5–M10 | ⬜ not started | |
+
+## M4 summary (2026-12-16, local session)
+
+### Delivered
+- `controllers/base.py` — shared pipeline (D-019): confidence gate + 0.35 s blind hold,
+  latency compensation by dead-reckoning the controller's own commands, speed planner
+  (curvature, braking, confidence, latency cap), command mapping, rate limits.
+- `controllers/classical.py` — Pure Pursuit (speed-scheduled lookahead), PID (preview
+  error + heading + curvature feed-forward), linear MPC on path-error dynamics (QP in
+  closed form, steering-rate penalty). Tuned configs in `configs/controllers/`.
+- `benchmark/` + `scripts/benchmark.py` — randomized tuning / held-out suites (disjoint
+  seeds), lexicographic ranking, random-search tuner, parallel evaluation (D-020).
+- `live/` + `web/` + `scripts/live_server.py` — minimal **Live page** (FastAPI, MJPEG,
+  WebSocket): video + overlay, E-STOP (button / Space), Start/Stop, Acknowledge,
+  autonomous/manual, controller select, joystick (pad or W/A/S/D, 0.3 s release),
+  telemetry. Sim plant or real car plant (video thread + M1 heartbeat). Real car needs
+  `--car --i-confirm-safe-environment`, typing `CAR`, and a page confirmation; starts
+  DISARMED (D-021). Checked in the browser (sim): start → drive → Space E-STOP latched →
+  Acknowledge → DISARMED; no console errors.
+- Web deps installed in `.venv` (fastapi 0.168.1, uvicorn 0.58.0, websockets 17.4,
+  httpx 0.29.0); `pyproject` extra `web`.
+
+### Results (sim only, measured; details `docs/BENCHMARK_V1.md`)
+| rank | controller | safety viol. | lane retention | clean races | first-lap success | valid laps / 60 s | mean best lap (s) | deadline miss |
+|---|---|---|---|---|---|---|---|---|
+| 1 | pid | 0 | 94.0 % | 94.0 % | 98.0 % | 3.64 | 13.84 | 0.03 % |
+| 2 | mpc | 0 | 94.0 % | 94.0 % | 98.0 % | 3.56 | 14.45 | 0.03 % |
+| 3 | pure_pursuit | 0 | 86.0 % | 86.0 % | 96.0 % | 3.74 | 14.12 | 0.03 % |
+
+**Exit criterion (≥ 95 % clean races, best controller): not met — 94.0 % (PID).**
+All PID/MPC failures are random-colour mats where perception confidence drops (KI-18).
+Early physical low-speed baseline: not run (laptop not on the car Wi-Fi; M1 stand tests
+come first).
+
+### Tests
+`python -m pytest -q` → **162 passed** (35 new: controller signs/curves/speed/latency
+cap/dead reckoning/compensation/hold-lost/NaN/rate limits; suite determinism and
+disjointness; ranking policy; short race; live session on the sim (drive, E-stop latch,
+manual timeout, controller switch); car plant end-to-end on the mock car over UDP
+(DISARMED = stop, manual throttle clamped to 0.3, E-stop → stop); web API + WebSocket;
+real-car arm needs confirmation).
 
 ## M3 summary (2026-12-16, local session)
 
@@ -224,5 +266,8 @@ successfully in the container. No product code exists yet.
 
 - Owner: review M2 overlays; measure road width; run the M1 stand tests at the car
   (the g2g latency result decides the safe speed, see M3 results).
-- Next milestone on approval: **M4 Classical driving** (PID, Pure Pursuit, MPC, speed
-  planner, latency compensation, benchmark v1 on a held-out sim suite, minimal web Live page).
+- Recommended next (PROJECT_PLAN "thin vertical slice", needs approval): after the M1
+  stand tests, a supervised low-speed physical lap with the Live page (PID, max throttle
+  0.3) before M5–M7.
+- Otherwise next milestone on approval: **M5 Track Studio**. Perception robustness on
+  unusual mat colours (KI-18) is the main gap and belongs to M6.
