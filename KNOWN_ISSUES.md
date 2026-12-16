@@ -48,6 +48,18 @@ Not present in the repository or uploads (only the assignment PDF was provided):
   times are in `frames.csv` (PTS). Frame count is identical to the source.
 - KI-16 Only 2 of the 4 listed videos were found; no annotated real frames → no accuracy metric yet.
 
+- KI-17 Sim: with 0.2 s video latency the current Pure Pursuit fails at max throttle 0.5
+  (0/10) but succeeds at 0.3 (10/10). No latency compensation yet (M4). Real latency unknown.
+- KI-18 Sim: with random mat colours 4/10 runs were too slow (no departures): perception
+  confidence drops → planner commands speed 0 → stop-and-go. Seed 8 drives ~3–5 cm off
+  centre on one section (still on the road). To investigate in M4/M6.
+- KI-19 Sim realism gaps: flat world, plain backdrop (no people/furniture/glare), no
+  junctions or overlapping roads, kinematic (no slip) vehicle; vehicle/latency parameters
+  are ASSUMPTION. Sim results do not predict physical performance until calibrated (M9).
+- KI-20 Sim speed: 640×360 frames with artefacts render at ~80 FPS and the closed loop
+  runs at ~2× real time (perception-bound); 1000+ FPS only for physics / camera-less env /
+  320×180 clean rendering.
+
 ## Open questions for the owner
 
 See `PROJECT_STATUS.md §Questions`.

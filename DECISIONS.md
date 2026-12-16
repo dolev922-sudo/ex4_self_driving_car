@@ -83,3 +83,16 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   bridged only if the merged run matches the learned road width; generic gap bridging and
   morphological closing are off because they also bridge solid edge lines between two
   adjacent roads (observed on the real track).
+
+## D-017 · 2026-12-16 · Proposed — Sim camera = perception camera (ray map + remap)
+- FPV frames are rendered by precomputing, per output pixel, the ground point of its ray
+  with the same `CameraModel` used by perception, then sampling a 2 mm/px track texture
+  with `cv2.remap`. Lens model, horizon and pitch therefore cannot drift between sim and
+  perception; when the camera is calibrated, both change together.
+- Flat-floor world only (no 3-D objects); bumps are approximated by vertical image jitter.
+
+## D-018 · 2026-12-16 · Proposed — Sim timing: deliver frames after latency, act after actuator latency
+- `SimEnv.step` returns the newest frame whose capture time + `video_latency` has passed,
+  and commands act after `actuator_latency`. Both are ASSUMPTION (0.10 s / 0.03 s) until
+  the M1 g2g measurement; the instructor code suggested ~1 s (KI-2), so batches must be
+  re-run with the measured value.

@@ -5,7 +5,70 @@
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
 | M1 Hardware comms & latency | 🟨 software + mock HIL delivered; physical stand tests approved but **not yet run** (laptop not on the car Wi-Fi) | 2026-12-16 |
 | M2 Recorded video processing | ✅ delivered — **awaiting owner review of the overlay videos** | 2026-12-16 |
-| M3–M10 | ⬜ not started | |
+| M3 Simulation | ✅ delivered — **awaiting owner approval** | 2026-12-16 |
+| M4–M10 | ⬜ not started | |
+
+## M3 summary (2026-12-16, local session)
+
+### Delivered (`src/racelab/simulation/`)
+- `track.py` — centreline track model (arc length, curvature, projection, save/load),
+  Fourier procedural generator with min-radius / self-clearance rejection, oval, random
+  mat styles (`TrackStyle.random`, NFR-08).
+- `vehicle.py` — kinematic bicycle at the rear axle; servo lag + rate limit, throttle
+  dead-zone, speed lag, understeer, actuator latency, left/right steering full-scale as
+  separate parameters (no hard-coded limits). Each parameter carries a status.
+- `render.py` — track rasterised once to a 2 mm/px texture (road grain, edge lines,
+  dashed centre, kerbs on tight bends, grass); FPV frames by per-pixel ground rays from the
+  **same `CameraModel` as perception** + `cv2.remap`; camera artefacts (pitch jitter,
+  motion blur, defocus, exposure/white balance, vignetting, noise, JPEG blocking).
+- `lap_counter.py` — progress-unwrapping lap counter; flags shortcut, wrong way, departure
+  (any footprint corner outside the road).
+- `env.py` — `SimEnv`: 2 ms physics, 20 FPS camera, video latency (frames delivered only
+  after capture + latency), actuator latency, optional frame drops.
+- `privileged.py` — ground truth; only evaluators import it (enforced by an AST test).
+- `runner.py` — closed loop: rendered frame → M2 classical detector → Pure Pursuit →
+  safety supervisor → sim; episode metrics; optional MP4 (FPV overlay + top-down map).
+- Scripts: `scripts/sim_run.py` (headless batches, `--bench`), `scripts/sim_drive.py`
+  (interactive window: manual W/A/S/D, P = autopilot, N new track, C random colours).
+
+### Results (measured 2026-12-16 on the laptop; SIM ONLY — says nothing about the real car)
+Closed loop = M2 perception + Pure Pursuit, 2 laps per track, seeds 0–9, 640×360:
+
+| Scenario | Clean 2-lap runs | Lap time | mean abs lateral |
+|---|---|---|---|
+| default style, video latency 0.1 s, max throttle 0.5 | **10/10** | 11.1–12.3 s | 3.5–10 mm (seed 8: 27 mm) |
+| random colours, latency 0.1 s, throttle 0.5 | 6/10 (0 departures; 4 too slow — low-confidence stops) | 13.6–32 s | 4–12 mm (seed 8: 52 mm) |
+| default style, latency **0.2 s**, throttle 0.5 | **0/10** (8 departures) | — | — |
+| default style, latency 0.2 s, throttle **0.3** | **10/10** | 21.1–23.4 s | 3.7–56 mm |
+
+→ Video latency sets the safe speed; the M1 g2g measurement is now the key number (KI-17).
+All sim lap times are well under 60 s, but they are simulated with ASSUMPTION parameters.
+
+Benchmark (`python scripts/sim_run.py --bench`, OpenCV 4 threads):
+
+| What | Measured |
+|---|---|
+| physics only (2 ms steps) | ~408 000 steps/s |
+| env without camera (50 ms steps incl. lap counter) | ~1 480 steps/s (≈74× real time) |
+| render 320×180 clean / with artefacts | ~1 190 / ~350 FPS |
+| render 640×360 clean / with artefacts | ~190 / ~80 FPS |
+| closed loop 640×360 incl. perception | ~40–50 FPS (≈2× real time) |
+
+"1000+ FPS headless": met for physics, for the camera-less env and for 320×180 clean
+rendering; not met at 640×360 with artefacts (cost: noise/JPEG, ~10 ms) or for the closed
+loop, which is bound by perception (~8 ms/frame at 640 px). Using all OpenCV threads (32)
+was *slower* than 4 on small images (measured), so `SimConfig.cv_threads = 4`.
+
+Realism: a sim frame next to video-1 frame 60 (same camera model, horizon row 0.555·H)
+shows matching horizon, dash size, road width and perspective; the real frame has more
+blur, glare and a busy background (people, furniture) that the sim backdrop lacks
+(KI-19). Image not committed (people in frame).
+
+### Tests
+`python -m pytest -q` → **127 passed** (29 new: track geometry/generator/save-load,
+vehicle radius/latency/dead-zone/NaN, lap counter incl. shortcut/wrong way/departure,
+renderer horizon, sim frame perceived at the right offset, latency semantics, closed-loop
+oval lap without departure, no-privileged-import rule, deterministic artefacts).
 
 ## M2 summary (2026-12-16, local session)
 
@@ -159,6 +222,7 @@ successfully in the container. No product code exists yet.
 
 ## Next step
 
-- Owner: review M2 overlays; measure road width; run the M1 stand tests at the car.
-- Next milestone on approval: **M3 Simulation** (vehicle model, planar renderer reusing
-  the camera model, procedural tracks, lap counter).
+- Owner: review M2 overlays; measure road width; run the M1 stand tests at the car
+  (the g2g latency result decides the safe speed, see M3 results).
+- Next milestone on approval: **M4 Classical driving** (PID, Pure Pursuit, MPC, speed
+  planner, latency compensation, benchmark v1 on a held-out sim suite, minimal web Live page).

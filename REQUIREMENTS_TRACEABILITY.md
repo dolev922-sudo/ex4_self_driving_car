@@ -8,8 +8,8 @@ Requirement IDs refer to `docs/SRS.md`.
 | FR-01 | To-Do 1: repo + README (problem, scope) | `README.md` | — | README | 🟨 (draft scope; final after M10) |
 | FR-02 | To-Do 2: SRS | `docs/SRS.md` | — | v0.1 draft | 🟨 |
 | FR-03 | To-Do 3: simulator review | `docs/SIMULATOR_REVIEW.md` | — | v0.1 | 🟨 (awaiting D-001 approval) |
-| FR-04 | To-Do 4 / Guideline 2b: simulation close to real | M3 `racelab.simulation` | sim tests | side-by-side frames | ⬜ |
-| FR-05 | To-Do 5: control loop in simulation | M3/M4 | sim scenario suite | benchmark report | ⬜ |
+| FR-04 | To-Do 4 / Guideline 2b: simulation close to real | M3 `racelab.simulation` (shared `CameraModel`, artefacts) | `test_sim_env`, `test_sim_track_vehicle` | side-by-side frame (local, not committed), PROJECT_STATUS M3 | 🟨 (parameters ASSUMPTION until calibrated) |
+| FR-05 | To-Do 5: control loop in simulation | M3 `simulation.runner` (M2 perception + PP + safety), M4 | `test_closed_loop_oval_lap_without_departure`, `scripts/sim_run.py` batches | PROJECT_STATUS M3 results | 🟨 |
 | FR-06 | To-Do 6 / Guideline 2a: real video overlay | `racelab.offline`, `perception.classical`, `recording.overlay` | `test_offline_pipeline`, `test_classical_perception` | `recordings/offline/m2_*` (2 real videos) | 🟨 (awaiting owner review) |
 | FR-07 | To-Do 7: training mechanism & benchmark | M4 (Optuna), M6, M7 | training smoke tests | benchmark tables | ⬜ |
 | FR-08 | To-Do 8: testing strategy | `docs/TESTING_STRATEGY.md` | — | v0.1 | 🟨 |

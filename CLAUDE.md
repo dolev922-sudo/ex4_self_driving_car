@@ -45,3 +45,5 @@ docs, commits, UI in English.
 - `python -m racelab.hardware.mock_car` — standalone mock car (run from `src/` or after `pip install -e .`).
 - `.venv\Scripts\python.exe` — project venv (racelab installed editable, PyAV).
 - `python scripts/process_video.py <video> [--debug-mask]` — M2 offline overlay + CSV.
+- `python scripts/sim_run.py --track proc --seeds 0-9 [--random-style] [--latency 0.2] [--video]` — M3 headless closed-loop batches; `--bench` for FPS.
+- `python scripts/sim_drive.py` — M3 interactive simulator (P = autopilot).
