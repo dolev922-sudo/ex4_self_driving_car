@@ -10,6 +10,7 @@ from __future__ import annotations
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 
 import cv2
 import numpy as np
@@ -34,6 +35,12 @@ class SessionConfig:
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
+    record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
+    record_video: bool = True
+    races_dir: str | None = None       # default recordings/races
+
+
+PERCEPTION_MODES = ("classical", "hybrid", "neural")
 
 
 class LiveSession:
@@ -46,7 +53,11 @@ class LiveSession:
         self.supervisor = SafetySupervisor(self.slot, SafetyLimits(max_throttle=self.cfg.max_throttle,
                                                                    max_frame_age_s=self.cfg.max_frame_age_s))
         self.detector = ClassicalLaneDetector(plant.camera, DetectorParams(work_width=640))
+        self.perception = "classical"
+        self._segmenter = None
         self.specs = controller_specs or {}
+        self.recorder = None
+        self.last_race: dict | None = None
         self.mode = "auto"
         self._lock = threading.Lock()
         self._plant_lock = threading.Lock()
@@ -60,11 +71,23 @@ class LiveSession:
         self._last_frame_wall: float | None = None
 
     # ------------------------------------------------------------------ setup
+    def controller_names(self) -> list[str]:
+        """Classical controllers, plus ``learned`` when a learned spec with weights exists
+        (M7; experimental - not the default, see KI-32)."""
+        names = list(CONTROLLERS)
+        w = self.specs.get("learned", {}).get("gains", {}).get("weights")
+        if w and Path(w).is_file():
+            names.append("learned")
+        return names
+
     def _make_controller(self, name: str):
         spec = self.specs.get(name, {})
         cp = ControllerParams(**spec.get("params", {}))
         cp.video_latency_s = self.cfg.video_latency_estimate_s
         cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
+        if name == "learned":
+            from racelab.controllers.learned import LearnedController
+            return LearnedController(cp, spec["gains"]["weights"])
         from racelab.benchmark.run import GAINS
         return CONTROLLERS[name](cp, GAINS[name](**spec.get("gains", {})))
 
@@ -77,6 +100,9 @@ class LiveSession:
         self.supervisor.disarm("session closed")
         self._stop_evt.set()
         self._thread.join(timeout=2.0)
+        if self.recorder is not None:
+            self.recorder.close({"end_state": "SESSION_CLOSED"})
+            self.recorder = None
         self.plant.close()
 
     # ------------------------------------------------------------------ UI actions
@@ -106,12 +132,35 @@ class LiveSession:
             self.controller.reset()
 
     def set_controller(self, name: str) -> None:
-        if name not in CONTROLLERS:
+        if name not in self.controller_names():
             raise ValueError(name)
         if self.supervisor.state == SafetyState.ARMED:
             raise RuntimeError("stop the car before switching controllers")
         with self._lock:
             self.controller = self._make_controller(name)
+
+    def set_perception(self, mode: str) -> None:
+        """classical | hybrid | neural (M6; needs torch and a model in models/road_unet)."""
+        if mode not in PERCEPTION_MODES:
+            raise ValueError(mode)
+        if self.supervisor.state == SafetyState.ARMED:
+            raise RuntimeError("stop the car before switching perception")
+        if mode == "classical":
+            det = ClassicalLaneDetector(self.plant.camera, DetectorParams(work_width=640))
+        else:
+            if self._segmenter is None:
+                try:
+                    from racelab.perception.neural import load_default_segmenter
+                    self._segmenter = load_default_segmenter()
+                except ImportError as e:
+                    raise RuntimeError("torch is not installed (pip install racelab[train])") from e
+                if self._segmenter is None:
+                    raise RuntimeError("no road model in models/road_unet (scripts/train_segmentation.py)")
+            from racelab.perception.neural import NeuralLaneDetector
+            det = NeuralLaneDetector(self.plant.camera, self._segmenter, DetectorParams(work_width=640), mode=mode)
+        with self._lock:
+            self.detector = det
+            self.perception = mode
 
     def joystick(self, steering: float, throttle: float) -> None:
         c = Command(float(np.clip(steering, -1, 1)), float(np.clip(throttle, 0, 1)))
@@ -162,6 +211,7 @@ class LiveSession:
             frame_age = None if obs is None else t - obs.t_receive
             ac = self.supervisor.process(request, frame_age_s=frame_age)
             cmd = ac.command
+            self._update_recorder(mode, info)
             if obs is not None and est is not None:
                 self._publish(obs, est, cmd, mode, info, perc_ms, ctrl_ms, frame_age)
             dt = time.perf_counter() - t_prev
@@ -172,6 +222,26 @@ class LiveSession:
                 if rest > 0:
                     time.sleep(rest)
 
+    # ------------------------------------------------------------------ recording
+    def _update_recorder(self, mode: str, info: dict) -> None:
+        armed = self.supervisor.state == SafetyState.ARMED
+        if armed and self.recorder is None and self.cfg.record:
+            from racelab.live.recorder import RACES_DIR, RaceRecorder
+            meta = {"plant": getattr(self.plant, "kind", "?"), "controller": self.controller.name,
+                    "controller_spec": self.specs.get(self.controller.name, {}), "perception": self.perception,
+                    "mode": mode, "session": {k: v for k, v in vars(self.cfg).items()},
+                    "camera": vars(self.plant.camera) if hasattr(self.plant.camera, "__dict__") else str(self.plant.camera),
+                    "plant_info": {k: v for k, v in info.items() if k not in ("lap_times",)}}
+            self.recorder = RaceRecorder(meta, Path(self.cfg.races_dir) if self.cfg.races_dir else RACES_DIR,
+                                         fps=getattr(self.plant, "fps", 20.0), video=self.cfg.record_video)
+        elif not armed and self.recorder is not None:
+            rec, self.recorder = self.recorder, None
+            result = {"end_state": self.supervisor.state.value, "fault_reason": self.supervisor.fault_reason,
+                      "laps": info.get("laps"), "lap_times": info.get("lap_times"),
+                      "departures": info.get("departures")}
+            self.last_race = {"id": rec.dir.name, **result}
+            threading.Thread(target=rec.close, args=(result,), daemon=True).start()
+
     def _publish(self, obs, est, cmd, mode, info, perc_ms, ctrl_ms, frame_age) -> None:
         st = self.supervisor.state
         img = draw_overlay(obs.image, est.center_px, wheel_percent(cmd), speed_percent(cmd),
@@ -180,7 +250,7 @@ class LiveSession:
         ok, buf = cv2.imencode(".jpg", img, [cv2.IMWRITE_JPEG_QUALITY, self.cfg.jpeg_quality])
         if ok:
             self.jpeg.publish(buf.tobytes())
-        self.telemetry.publish({
+        tel = {
             "t": round(self.plant.now(), 3), "plant": getattr(self.plant, "kind", "?"),
             "state": st.value, "fault_reason": self.supervisor.fault_reason, "mode": mode,
             "controller": self.controller.name, "steering": round(cmd.steering, 3),
@@ -189,9 +259,15 @@ class LiveSession:
             "valid": bool(est.valid), "frame_index": obs.index,
             "frame_age_ms": None if frame_age is None else round(1000 * frame_age, 1),
             "perception_ms": round(perc_ms, 2), "control_ms": round(ctrl_ms, 2),
-            "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle, **info,
-        })
+            "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle,
+            "perception": self.perception, "recording": None if self.recorder is None else self.recorder.dir.name,
+            "last_race": self.last_race, **info,
+        }
+        self.telemetry.publish(tel)
+        rec = self.recorder
+        if rec is not None:
+            rec.add(self.plant.now(), obs.index, obs.image, img, tel)
 
     def status(self) -> dict:
         return self.telemetry.get() or {"state": self.supervisor.state.value, "mode": self.mode,
-                                        "controller": self.controller.name}
+                                        "controller": self.controller.name, "perception": self.perception}

@@ -2,67 +2,78 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
   <title>racelab · Live</title>
   <link rel="stylesheet" href="/static/style.css">
 </head>
-<body>
+<body class="simple">
   <header>
     <h1>racelab <span class="muted">Live</span></h1>
-    <span id="plant" class="pill">…</span>
-    <span id="state" class="pill state">…</span>
+    <span id="plant" class="pill" data-testid="plant">…</span>
+    <span id="state" class="pill state" data-testid="state">…</span>
     <span id="conn" class="pill">connecting</span>
-    <a class="pill" href="/studio" style="color:inherit;text-decoration:none;margin-left:auto">Track Studio</a>
+    <span id="rec" class="pill rec" hidden>● REC</span>
+    <nav class="nav" data-nav="live"></nav>
+    <button id="ui-mode" class="pill toggle" data-testid="ui-mode" title="Simple / Advanced view">Advanced</button>
   </header>
 
-  <main>
+  <main class="live">
     <section class="video">
       <img id="video" src="/video.mjpg" alt="FPV video with lane overlay">
-      <p id="fault" class="fault" hidden></p>
+      <p id="fault" class="fault" hidden data-testid="fault"></p>
+      <div class="big-tele" aria-live="polite">
+        <div><span class="muted small">Wheel</span><b id="b-wheel">–</b></div>
+        <div><span class="muted small">Speed</span><b id="b-speed">–</b></div>
+        <div><span class="muted small">Laps</span><b id="b-laps">–</b></div>
+        <div><span class="muted small">Last lap</span><b id="b-lap">–</b></div>
+      </div>
+      <canvas id="chart" class="chart adv" height="120" aria-label="steering, speed and confidence over the last 30 s"></canvas>
     </section>
 
     <aside class="panel">
-      <div class="row">
-        <button id="estop" class="estop" aria-label="E-STOP (Space)" title="Space">E-STOP</button>
-      </div>
+      <button id="estop" class="estop" data-testid="estop" aria-label="E-STOP (Space)" title="Space">E-STOP</button>
       <div class="row two">
-        <button id="arm" class="go">Start</button>
-        <button id="disarm">Stop</button>
+        <button id="arm" class="go" data-testid="start">Start</button>
+        <button id="disarm" data-testid="stop">Stop</button>
       </div>
+      <button id="ack" title="Acknowledge a latched fault / E-stop" data-testid="ack">Acknowledge</button>
       <div class="row two">
-        <button id="ack" title="Acknowledge a latched fault / E-stop">Acknowledge</button>
-        <select id="controller" aria-label="Controller"></select>
+        <button id="mode-auto" class="seg" data-testid="mode-auto">Autonomous</button>
+        <button id="mode-manual" class="seg" data-testid="mode-manual">Manual</button>
       </div>
-      <div class="row two">
-        <button id="mode-auto" class="seg">Autonomous</button>
-        <button id="mode-manual" class="seg">Manual</button>
-      </div>
-      <div class="row two sim-only">
-        <button id="reset">Restart</button>
-        <button id="newtrack">New track</button>
-      </div>
-      <label class="row sim-only check"><input type="checkbox" id="randstyle"> random mat colours on reset</label>
-
-      <dl class="telemetry">
-        <dt>Wheel</dt><dd id="t-wheel">–</dd>
-        <dt>Speed</dt><dd id="t-speed">–</dd>
-        <dt>Confidence</dt><dd id="t-conf">–</dd>
-        <dt>Frame age</dt><dd id="t-age">–</dd>
-        <dt>Perception / control</dt><dd id="t-ms">–</dd>
-        <dt>Loop</dt><dd id="t-hz">–</dd>
-        <dt>Laps</dt><dd id="t-laps">–</dd>
-        <dt>Lap times</dt><dd id="t-times">–</dd>
-        <dt>Road</dt><dd id="t-road">–</dd>
-      </dl>
 
       <div id="joy-wrap" class="joy-wrap">
-        <div id="joy" class="joy" aria-label="Manual joystick: drag; or keys W/A/S/D">
+        <div id="joy" class="joy" data-testid="joystick" aria-label="Manual joystick: drag; or keys W/A/S/D">
           <div id="knob" class="knob"></div>
         </div>
-        <p class="muted small">Manual: drag the pad or hold W/A/S/D. Release = throttle 0. Space = E-STOP.</p>
+        <p class="muted small">Hold to drive (dead-man: release = throttle 0). Keys W/A/S/D. Space = E-STOP.</p>
       </div>
+
+      <div class="adv">
+        <label class="field">Controller <select id="controller" data-testid="controller" aria-label="Controller"></select></label>
+        <label class="field">Perception <select id="perception" data-testid="perception" aria-label="Perception"></select></label>
+        <div class="row two sim-only">
+          <button id="reset">Restart</button>
+          <button id="newtrack" data-testid="newtrack">New track</button>
+        </div>
+        <label class="row sim-only check"><input type="checkbox" id="randstyle"> random mat colours on reset</label>
+        <dl class="telemetry" data-testid="telemetry">
+          <dt>Steering / throttle</dt><dd id="t-cmd">–</dd>
+          <dt>Confidence</dt><dd id="t-conf">–</dd>
+          <dt>Frame age</dt><dd id="t-age">–</dd>
+          <dt>Perception / control</dt><dd id="t-ms">–</dd>
+          <dt>Loop</dt><dd id="t-hz">–</dd>
+          <dt>Lap times</dt><dd id="t-times">–</dd>
+          <dt>Road</dt><dd id="t-road">–</dd>
+          <dt>Max throttle</dt><dd id="t-max">–</dd>
+          <dt>Last race</dt><dd id="t-race">–</dd>
+        </dl>
+      </div>
+      <p id="msg" class="msg" role="status" data-testid="msg"></p>
     </aside>
   </main>
+  <script type="module" src="/static/nav.js"></script>
   <script type="module" src="/static/app.js"></script>
 </body>
 </html>

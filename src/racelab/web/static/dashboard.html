@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#111418">
+  <title>racelab · Dashboard</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>racelab <span class="muted">Dashboard</span></h1>
+    <nav class="nav" data-nav="dashboard"></nav>
+  </header>
+  <main class="dash">
+    <div class="tabs" role="tablist">
+      <button data-tab="races" role="tab" data-testid="tab-races">Races</button>
+      <button data-tab="bench" role="tab" data-testid="tab-bench">Benchmarks</button>
+      <button data-tab="models" role="tab" data-testid="tab-models">Models</button>
+      <button data-tab="system" role="tab" data-testid="tab-system">System</button>
+    </div>
+
+    <section id="races" class="tab" data-testid="races">
+      <div class="card"><h3>Race recordings <span class="muted small">recordings/races — one folder per race</span></h3>
+        <table><thead><tr><th>Race</th><th>Plant</th><th>Controller</th><th>Perception</th><th>Laps</th><th>Best lap</th><th>End</th><th>Frames</th></tr></thead>
+          <tbody id="race-rows"></tbody></table>
+        <p id="race-empty" class="muted small" hidden>No races recorded yet: start a race on the Live page (a folder is written while the car is ARMED).</p>
+      </div>
+      <div id="race-detail" class="card" hidden data-testid="race-detail" style="margin-top:.8rem">
+        <h3 id="rd-title"></h3>
+        <p id="rd-meta" class="small muted"></p>
+        <canvas id="rd-chart" class="chart" height="160"></canvas>
+        <p id="rd-files" class="small"></p>
+        <video id="rd-video" controls preload="none" hidden></video>
+      </div>
+    </section>
+
+    <section id="bench" class="tab" hidden data-testid="bench">
+      <p class="muted small">Simulator benchmark runs (recordings/benchmark). Ranking policy: safety violations → lane retention →
+        first-lap success → laps / 60 s → best lap → deadline misses → simplicity. Best row in green.</p>
+      <div id="bench-cards" class="cards"></div>
+    </section>
+
+    <section id="models" class="tab" hidden data-testid="models">
+      <p class="muted small">Trained models on this laptop (models/, not in git). Status says what they were validated on.</p>
+      <div id="model-cards" class="cards"></div>
+    </section>
+
+    <section id="system" class="tab" hidden data-testid="system">
+      <div class="cards"><div class="card"><h3>Environment</h3><table id="sys-env"></table></div>
+        <div class="card"><h3>Profiles (value status)</h3><table id="sys-prof"></table></div>
+        <div class="card"><h3>Configured</h3><table id="sys-cfg"></table></div></div>
+    </section>
+  </main>
+  <script type="module" src="/static/nav.js"></script>
+  <script type="module" src="/static/dashboard.js"></script>
+</body>
+</html>

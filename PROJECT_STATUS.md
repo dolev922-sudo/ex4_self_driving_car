@@ -10,7 +10,52 @@
 | M5 Track Studio | ✅ delivered — **awaiting owner approval** (class mat traced; image import fails on the class photo, KI-26) | 2026-12-18 |
 | M6 Perception AI | 🟨 delivered — **awaiting owner approval**; synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
 | M7 Driving AI | ✅ delivered — **awaiting owner approval**; learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
-| M8–M10 | ⬜ not started | |
+| M8 Web application | ✅ delivered — **awaiting owner approval**; Playwright smoke tests pass on desktop + phone (sim); not yet tried on a real phone or with the real car | 2026-12-18 |
+| M9–M10 | ⬜ not started | |
+
+## M8 summary (2026-12-18, local session)
+
+M1–M7 were merged into `main` (PR #3, merge commit `6b143ce`) at the owner's request
+before M8 was committed.
+
+### Delivered
+- **One app, four pages with shared navigation:** Live (`/`), Dashboard (`/dashboard`),
+  Tracks (`/studio`, M5) and Label (`/annotate`, M6), all from `scripts/live_server.py`.
+- **Live page, Simple / Advanced view** (remembered per browser):
+  - Simple (default, phone-first): video, large E-STOP, Start/Stop, Autonomous/Manual,
+    big wheel / speed / laps / last lap tiles, the joystick in manual mode.
+  - Advanced: controller (incl. `learned (experimental)` when started with `--learned`),
+    perception (classical / hybrid / neural), sim restart / new track, full telemetry,
+    30 s live chart of steering / throttle / confidence, link to the last race.
+  - Errors show in the page instead of `alert()`; a lost WebSocket shows "disconnected".
+- **Phone joystick with dead-man:** throttle only while a finger is on the pad;
+  release, pointer cancel, page hidden or window blur → throttle 0 at once; the server
+  also drops manual throttle after 0.3 s without messages and on WebSocket close. In
+  manual mode on a phone the video, E-STOP, Start/Stop and the joystick fit one screen.
+- **Per-race experiment directory** (`recordings/races/<stamp>_<plant>/`, FR-09/FR-24):
+  written automatically for every ARMED period: `race.csv` (assignment format
+  `time,frame,wheel,speed`, one row per frame), `telemetry.csv`, `meta.json` (plant,
+  controller spec, perception, session config, camera, git revision, start/end, laps, end
+  state, dropped frames), `original.mp4` + `overlay.mp4` (H.264 via PyAV so they play in the
+  browser). Writer thread behind a bounded queue (120 frames); drops are counted, never
+  silent. `--no-record` turns it off.
+- **Dashboard:** Races (list, chart, files, video), Benchmarks (all `recordings/benchmark`
+  runs with the ranking table, best in green), Models (model cards with their validation
+  status), System (Python / torch / GPU, profile value statuses, controllers, tracks).
+  Read-only; ids and file names are whitelisted.
+- **Phone access on the LAN:** `--host 0.0.0.0` prints a session token; every
+  state-changing request and the joystick need it (cookie set by opening `/?token=...`
+  once). E-STOP never needs it (D-028). Localhost use is unchanged (no token).
+
+### Checks
+| Check | Result |
+|---|---|
+| Playwright smoke tests (`pytest -m e2e`, installed Chrome, headless) | **10/10 pass**: Start → E-STOP → Acknowledge on desktop (1280×800) and phone (390×844, touch); Space = E-STOP; Simple/Advanced toggle; phone joystick dead-man (held throttle 0.6 → 0 after release); E-STOP and joystick inside the phone screen; dashboard tabs + recorded race; navigation across all four pages; no console errors |
+| Browser check (in-app browser, sim) | phone layout; 20 s manual race recorded: 400 frames, 0 dropped, overlay video plays in the browser |
+| Unit / API tests | 265 passed (13 new web-app tests + 10 e2e) |
+
+Not checked: a real phone on the LAN, and the Live page with the real car (needs the
+owner; M9).
 
 ## M7 summary (2026-12-18, local session)
 
