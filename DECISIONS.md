@@ -204,3 +204,19 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Deployment rule: the learned controller is used only if it beats the classical
   controllers under the M4 ranking policy on the *rendered* held-out benchmark with real
   perception in the loop (`benchmark.py --learned`).
+
+## D-028 · 2026-12-18 · Proposed — One web app; phone access only with a session token
+- Live, Dashboard, Track Studio and Label are one FastAPI app (`scripts/live_server.py`)
+  with shared navigation; Simple view (default) shows only what a race needs, Advanced
+  adds controller / perception / telemetry / chart.
+- Default bind stays 127.0.0.1 (D-011). For a phone on the LAN (`--host 0.0.0.0`) the
+  server creates a random token; every non-GET request and the joystick WebSocket need
+  it (cookie from `/?token=...`, or header `x-racelab-token`). E-STOP is exempt: anyone
+  who can open the page can always stop the car.
+
+## D-029 · 2026-12-18 · Proposed — Every ARMED period is recorded as a race directory
+- `live/recorder.py` writes `recordings/races/<stamp>_<plant>/` (assignment CSV,
+  telemetry, meta with the config snapshot and git revision, original + overlay H.264
+  MP4). The control loop only does a non-blocking put into a bounded queue (D-005);
+  dropped frames are counted in `meta.json`. Tests redirect the folder to a temp dir.
+

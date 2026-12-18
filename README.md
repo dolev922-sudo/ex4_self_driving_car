@@ -34,7 +34,7 @@ M1–M7 delivered in software (M1 stand tests done by the owner; physical laps p
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e .[video,web,dev]
 .venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe scripts/live_server.py --sim        # Live page: http://127.0.0.1:8000
+.venv\Scripts\python.exe scripts/live_server.py --sim        # web app: http://127.0.0.1:8000 (Live, Dashboard, Tracks, Label)
 ```
 Other tools: `scripts/process_video.py` (recorded video → overlay + CSV),
 `scripts/sim_run.py` / `scripts/sim_drive.py` (simulator), `scripts/benchmark.py`

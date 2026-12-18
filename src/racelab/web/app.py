@@ -9,9 +9,15 @@
     POST /api/mode         {"mode": "auto"|"manual"}
     POST /api/controller   {"name": "pure_pursuit"|"pid"|"mpc"}
     POST /api/reset        {"new_track": bool, "random_style": bool}   (sim only)
-    GET  /studio, /api/studio/*  Track Studio (M5, see ``racelab.web.studio``)
+    POST /api/perception   {"mode": "classical"|"hybrid"|"neural"}   (M6 models)
+    GET  /studio, /api/studio/*        Track Studio (M5, ``racelab.web.studio``)
+    GET  /annotate, /api/annotate/*    real-frame labelling (M6, ``racelab.web.annotate``)
+    GET  /dashboard, /api/races|benchmarks|models|system   dashboards (M8)
 
-The server binds to 127.0.0.1 by default (desktop race UI, D-011).
+The server binds to 127.0.0.1 by default (desktop race UI, D-011). For a phone on the
+LAN (``--host 0.0.0.0``) a session token is required for every action that can move the
+car or change settings: open ``/?token=<token>`` once (the server prints it), the page
+keeps it in a cookie. E-STOP never needs the token.
 """
 
 from __future__ import annotations
@@ -20,21 +26,47 @@ import asyncio
 import json
 from pathlib import Path
 
-from fastapi import Body, FastAPI, HTTPException, WebSocket, WebSocketDisconnect
-from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+import secrets
+
+from fastapi import Body, FastAPI, HTTPException, Request, WebSocket, WebSocketDisconnect
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 
-from racelab.controllers.classical import CONTROLLERS
 from racelab.live.session import LiveSession
 
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: Path | None = None) -> FastAPI:
+TOKEN_COOKIE = "racelab_token"
+OPEN_POSTS = {"/api/estop"}          # safety: anyone who can see the page can stop the car
+
+
+def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: Path | None = None,
+               token: str | None = None, races_dir: Path | None = None, bench_dir: Path | None = None,
+               real_dir: Path | None = None) -> FastAPI:
+    """``token``: required for state-changing requests when not None (LAN / phone use)."""
+    from racelab.web.annotate import create_annotate_router
+    from racelab.web.dashboards import create_dashboards_router
     from racelab.web.studio import TRACKS_DIR, create_studio_router
-    app = FastAPI(title="racelab live")
+    app = FastAPI(title="racelab")
     app.state.session = session
+    app.state.token = token
+
+    def token_ok(req_token: str | None) -> bool:
+        return token is None or (req_token is not None and secrets.compare_digest(req_token, token))
+
+    @app.middleware("http")
+    async def require_token(request: Request, call_next):
+        if token is not None and request.method != "GET" and request.url.path not in OPEN_POSTS:
+            given = request.headers.get("x-racelab-token") or request.cookies.get(TOKEN_COOKIE)
+            if not token_ok(given):
+                return JSONResponse({"detail": "session token required (open /?token=... from the server log)"},
+                                    status_code=401)
+        return await call_next(request)
+
     app.include_router(create_studio_router(tracks_dir or TRACKS_DIR))
+    app.include_router(create_annotate_router(real_dir))
+    app.include_router(create_dashboards_router(races_dir, bench_dir))
 
     if manage_lifecycle:
         @app.on_event("startup")
@@ -46,17 +78,40 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
             session.close()
 
     @app.get("/")
-    async def index():
+    async def index(request: Request):
+        q = request.query_params.get("token")
+        if q is not None and token is not None:
+            if not token_ok(q):
+                raise HTTPException(401, "wrong token")
+            resp = RedirectResponse("/", status_code=303)
+            resp.set_cookie(TOKEN_COOKIE, q, httponly=True, samesite="strict")
+            return resp
         return FileResponse(STATIC / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
 
+    @app.get("/favicon.ico", include_in_schema=False)
+    async def favicon():
+        return FileResponse(STATIC / "favicon.svg", media_type="image/svg+xml")
+
     @app.get("/api/status")
     async def status():
         s = session.status()
-        s["controllers"] = list(CONTROLLERS)
+        s["controllers"] = session.controller_names()
+        s["perception_modes"] = ["classical", "hybrid", "neural"]
         s["plant"] = session.plant.kind
+        s["token_required"] = token is not None
         return JSONResponse(s)
+
+    @app.post("/api/perception")
+    async def perception(body: dict = Body(...)):
+        try:
+            session.set_perception(body.get("mode", ""))
+        except ValueError as e:
+            raise HTTPException(400, f"unknown perception mode {e}") from e
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"perception": session.perception}
 
     @app.post("/api/arm")
     async def arm(body: dict = Body(default={})):
@@ -130,6 +185,7 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
     @app.websocket("/ws")
     async def ws(sock: WebSocket):
         await sock.accept()
+        may_drive = token_ok(sock.cookies.get(TOKEN_COOKIE) or sock.query_params.get("token"))
 
         async def sender():
             while True:
@@ -140,7 +196,7 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
         try:
             while True:
                 msg = json.loads(await sock.receive_text())
-                if msg.get("type") == "joystick":
+                if msg.get("type") == "joystick" and may_drive:
                     session.joystick(float(msg.get("steering", 0.0)), float(msg.get("throttle", 0.0)))
                 elif msg.get("type") == "estop":
                     session.estop()

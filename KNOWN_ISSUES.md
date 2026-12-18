@@ -103,6 +103,12 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-33 Training throughput: synthetic segmentation data ~25-70 ms/sample (CPU);
   14 DataLoader workers + a 128-sample shuffle buffer fit in 16 GB RAM, 12 workers with a
   float buffer did not (Windows error 1455).
+- KI-34 The web app is tested only with the simulator and headless Chrome (desktop +
+  phone viewport). Not yet tried on a real phone over Wi-Fi, nor with the real car; the
+  phone must reach the laptop while the laptop is on the car's Wi-Fi (phone on the same
+  network, or USB tethering) - to check in M9.
+- KI-35 The LAN token protects against accidental use on a shared network, not against
+  an attacker on it (plain HTTP, no TLS).
 
 ## Open questions for the owner
 
