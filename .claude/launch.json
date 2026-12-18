@@ -1,0 +1,37 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "live-sim",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "scripts/live_server.py",
+        "--sim",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
+      "name": "track-studio",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "scripts/track_studio.py",
+        "--port",
+        "8001"
+      ],
+      "port": 8001
+    },
+    {
+      "name": "annotate",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "scripts/real_frames.py",
+        "annotate",
+        "--port",
+        "8002"
+      ],
+      "port": 8002
+    }
+  ]
+}

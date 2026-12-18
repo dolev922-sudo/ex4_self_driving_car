@@ -1,0 +1,23 @@
+{
+  "name": "pid",
+  "params": {
+    "v_cap_mps": 0.3421981118280918,
+    "a_lat_max": 2.1840379333873603,
+    "latency_speed_k": 0.1519870008374654
+  },
+  "gains": {
+    "preview_m": 0.10181745859464916,
+    "kp": 10.063938535476312,
+    "kd": 0.11970926638092798,
+    "k_heading": 1.1305357326077974,
+    "ki": 7.302203364896571
+  },
+  "status": "TUNED IN SIM (benchmark v1, tuning suite only)",
+  "tuning": {
+    "suite": "tuning",
+    "n": 16,
+    "budget": 24,
+    "race_s": 30.0,
+    "date": "2026-12-16"
+  }
+}

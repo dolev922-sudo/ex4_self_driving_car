@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>racelab · Live</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>racelab <span class="muted">Live</span></h1>
+    <span id="plant" class="pill">…</span>
+    <span id="state" class="pill state">…</span>
+    <span id="conn" class="pill">connecting</span>
+    <a class="pill" href="/studio" style="color:inherit;text-decoration:none;margin-left:auto">Track Studio</a>
+  </header>
+
+  <main>
+    <section class="video">
+      <img id="video" src="/video.mjpg" alt="FPV video with lane overlay">
+      <p id="fault" class="fault" hidden></p>
+    </section>
+
+    <aside class="panel">
+      <div class="row">
+        <button id="estop" class="estop" aria-label="E-STOP (Space)" title="Space">E-STOP</button>
+      </div>
+      <div class="row two">
+        <button id="arm" class="go">Start</button>
+        <button id="disarm">Stop</button>
+      </div>
+      <div class="row two">
+        <button id="ack" title="Acknowledge a latched fault / E-stop">Acknowledge</button>
+        <select id="controller" aria-label="Controller"></select>
+      </div>
+      <div class="row two">
+        <button id="mode-auto" class="seg">Autonomous</button>
+        <button id="mode-manual" class="seg">Manual</button>
+      </div>
+      <div class="row two sim-only">
+        <button id="reset">Restart</button>
+        <button id="newtrack">New track</button>
+      </div>
+      <label class="row sim-only check"><input type="checkbox" id="randstyle"> random mat colours on reset</label>
+
+      <dl class="telemetry">
+        <dt>Wheel</dt><dd id="t-wheel">–</dd>
+        <dt>Speed</dt><dd id="t-speed">–</dd>
+        <dt>Confidence</dt><dd id="t-conf">–</dd>
+        <dt>Frame age</dt><dd id="t-age">–</dd>
+        <dt>Perception / control</dt><dd id="t-ms">–</dd>
+        <dt>Loop</dt><dd id="t-hz">–</dd>
+        <dt>Laps</dt><dd id="t-laps">–</dd>
+        <dt>Lap times</dt><dd id="t-times">–</dd>
+        <dt>Road</dt><dd id="t-road">–</dd>
+      </dl>
+
+      <div id="joy-wrap" class="joy-wrap">
+        <div id="joy" class="joy" aria-label="Manual joystick: drag; or keys W/A/S/D">
+          <div id="knob" class="knob"></div>
+        </div>
+        <p class="muted small">Manual: drag the pad or hold W/A/S/D. Release = throttle 0. Space = E-STOP.</p>
+      </div>
+    </aside>
+  </main>
+  <script type="module" src="/static/app.js"></script>
+</body>
+</html>

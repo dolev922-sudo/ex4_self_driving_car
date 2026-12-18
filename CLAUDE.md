@@ -38,3 +38,23 @@ docs, commits, UI in English.
 
 ## Commands (will grow)
 - `python scripts/env_report.py [--json]` — environment report.
+- `python -m pytest -q` — unit + mock-HIL tests (no hardware; `pythonpath=src` via pyproject).
+- `python scripts/stand_test.py --mock --auto <diff|steer-sweep|throttle-steps|failsafe>` — dry runs.
+  Physical runs only per `docs/HIL_STAND_PROCEDURE.md` with owner approval.
+- `python scripts/latency_g2g.py <fps|g2g> --backend <opencv|pyav>` — video latency (read-only).
+- `python -m racelab.hardware.mock_car` — standalone mock car (run from `src/` or after `pip install -e .`).
+- `.venv\Scripts\python.exe` — project venv (racelab installed editable, PyAV).
+- `python scripts/process_video.py <video> [--debug-mask]` — M2 offline overlay + CSV.
+- `python scripts/sim_run.py --track proc --seeds 0-9 [--random-style] [--latency 0.2] [--video]` — M3 headless closed-loop batches; `--bench` for FPS.
+- `python scripts/sim_drive.py` — M3 interactive simulator (P = autopilot).
+- `python scripts/benchmark.py [--no-tune] [--heldout-n 50]` — M4 tune + held-out benchmark (configs/controllers/*.json).
+- `python scripts/track_studio.py` → http://127.0.0.1:8001/studio — M5 Track Studio (generate/edit/import/check).
+- `python scripts/sim_run.py --track-file tracks/class_mat.json --controller pid` — race a studio track (class mat).
+- `python scripts/make_class_mat_track.py [--road-width M]` — rebuild the class-mat track from the traced photo.
+- `python scripts/train_segmentation.py --iters 6000 [--backdrop-videos DIR]` — M6 road U-Net (GPU, synthetic data) → models/road_unet/.
+- `python scripts/real_frames.py extract <video> | annotate | eval | proxy <video>` — M6 real frames (annotate → http://127.0.0.1:8002/annotate).
+- `python scripts/sim_run.py ... --perception classical|neural|hybrid` — closed loop with the neural detector.
+- `python scripts/train_driving.py [--expert mpc]` — M7 learned controller (BC/DAgger → PPO) → models/driving/.
+- `python scripts/benchmark.py --no-tune --controllers pid,mpc --learned models/driving/<f>.npz` — fair M7 comparison.
+- Scripts that use multiprocessing must run from a file (Windows spawn), not from stdin.
+- `python scripts/live_server.py --sim [--track-file F]` → http://127.0.0.1:8000 — M4 Live page (sim). Real car: `--car --i-confirm-safe-environment` only with owner approval.

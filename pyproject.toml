@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=69"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "racelab"
+version = "0.1.0"
+description = "Autonomous FPV micro RC car racing lab (Ex4 'The Amazing Race')"
+readme = "README.md"
+requires-python = ">=3.12"
+license-files = ["LICENSE"]
+# Versions are lower bounds only until the laptop install test (D-002) pins them.
+dependencies = [
+    "numpy>=2.0",
+    "opencv-python>=4.10",
+]
+
+[project.optional-dependencies]
+video = ["av>=14"]          # low-latency RTSP backend (M1 benchmark)
+web = ["fastapi>=0.110", "uvicorn>=0.29", "websockets>=12"]   # Live page (D-007)
+dev = ["pytest>=8", "httpx>=0.27"]
+# M6/M7 training. CUDA build: pip install torch==2.14.1 --index-url https://download.pytorch.org/whl/cu130
+train = ["torch>=2.9"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+"racelab.web" = ["static/*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src", "tests"]
+testpaths = ["tests"]
+addopts = "-ra"

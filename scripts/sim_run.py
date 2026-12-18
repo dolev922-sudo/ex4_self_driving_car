@@ -1,0 +1,156 @@
+"""Headless closed-loop simulation episodes (classical perception + Pure Pursuit).
+
+    python scripts/sim_run.py --track oval --laps 2 --video
+    python scripts/sim_run.py --track proc --seeds 0-9 --random-style --latency 0.2
+    python scripts/sim_run.py --bench          # FPS benchmark (physics / render / closed loop)
+
+Results (JSON, optional MP4) go to recordings/sim/<timestamp>/ (git-ignored).
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from dataclasses import asdict
+from pathlib import Path
+
+import _bootstrap  # noqa: F401
+import numpy as np
+
+from racelab.core.types import Command
+from racelab.perception.camera import CameraModel
+from racelab.simulation.env import SimConfig, SimEnv
+from racelab.simulation.render import CameraArtifacts, FpvRenderer, WorldMap
+from racelab.simulation.runner import run_episode
+from racelab.simulation.track import TrackStyle, generate, oval
+from racelab.simulation.vehicle import Vehicle
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def parse_seeds(text: str) -> list[int]:
+    if "-" in text:
+        a, b = text.split("-")
+        return list(range(int(a), int(b) + 1))
+    return [int(x) for x in text.split(",")]
+
+
+def bench(cam: CameraModel) -> dict:
+    import cv2
+    out = {}
+    tr = generate(3)
+    v = Vehicle()
+    x, y, h = tr.pose_at(0.0)
+    v.reset(x, y, h)
+    v.command(Command(0.1, 0.5))
+    n = 200_000
+    t = time.perf_counter()
+    for _ in range(n):
+        v.step(0.002)
+    out["physics_steps_per_s"] = n / (time.perf_counter() - t)
+    w = WorldMap(tr)
+    for threads in (4, 1):
+        cv2.setNumThreads(threads)
+        for (W, H) in [(320, 180), (640, 360)]:
+            for art_name, art in (("clean", None), ("artifacts", CameraArtifacts())):
+                r = FpvRenderer(w, cam, W, H, artifacts=art or CameraArtifacts.off())
+                k = 300
+                t = time.perf_counter()
+                for i in range(k):
+                    r.render(x, y, h + 0.001 * i, 0.3, clean=art is None)
+                out[f"render_fps_{W}x{H}_{art_name}_threads{threads}"] = k / (time.perf_counter() - t)
+    env = SimEnv(tr, cam, config=SimConfig(), seed=0)
+    res = run_episode(env, max_time=20.0, stop_on_departure=False)
+    out["closed_loop_frames_per_s_640x360"] = res.sim_fps
+    out["closed_loop_realtime_factor"] = res.sim_time / res.wall_s
+    env = SimEnv(tr, cam, render=False)
+    env.reset()
+    t = time.perf_counter()
+    k = 2000
+    for _ in range(k):
+        env.step(Command(0.0, 0.3))
+    out["headless_no_camera_env_steps_per_s (50 ms each)"] = k / (time.perf_counter() - t)
+    return {k2: round(v2, 1) for k2, v2 in out.items()}
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--track", choices=["oval", "proc"], default="proc")
+    ap.add_argument("--track-file", default=None, help="Track Studio JSON; overrides --track/--seeds")
+    ap.add_argument("--controller", default=None,
+                    help="pure_pursuit|pid|mpc with tuned gains from configs/controllers/ (default: untuned PP)")
+    ap.add_argument("--perception", choices=["classical", "neural", "hybrid"], default="classical",
+                    help="lane detector (neural/hybrid need torch + a model in models/road_unet)")
+    ap.add_argument("--model", default=None, help="road U-Net checkpoint (default: newest)")
+    ap.add_argument("--seeds", default="0")
+    ap.add_argument("--laps", type=int, default=2)
+    ap.add_argument("--time", type=float, default=60.0)
+    ap.add_argument("--latency", type=float, default=None, help="video latency (s)")
+    ap.add_argument("--max-throttle", type=float, default=0.5)
+    ap.add_argument("--random-style", action="store_true", help="random colours (NFR-08)")
+    ap.add_argument("--no-artifacts", action="store_true")
+    ap.add_argument("--video", action="store_true")
+    ap.add_argument("--bench", action="store_true")
+    ap.add_argument("--camera", default=str(ROOT / "configs/camera/xk6401_provisional.json"))
+    a = ap.parse_args()
+    cam = CameraModel.load(a.camera)
+    out_dir = ROOT / "recordings" / "sim" / time.strftime("%Y%m%d_%H%M%S")
+    out_dir.mkdir(parents=True, exist_ok=True)
+    if a.bench:
+        res = bench(cam)
+        print(json.dumps(res, indent=2))
+        (out_dir / "bench.json").write_text(json.dumps(res, indent=2))
+        return
+    cfg = SimConfig()
+    if a.latency is not None:
+        cfg.video_latency = a.latency
+    detector = None
+    if a.perception != "classical":
+        from racelab.perception.classical import DetectorParams
+        from racelab.perception.neural import NeuralLaneDetector, RoadSegmenter, load_default_segmenter
+        seg = RoadSegmenter(a.model) if a.model else load_default_segmenter()
+        if seg is None:
+            sys.exit("no road model in models/road_unet - train one (scripts/train_segmentation.py)")
+        detector = NeuralLaneDetector(cam, seg, DetectorParams(work_width=cfg.width), mode=a.perception)
+        print(f"perception={a.perception} model={seg.info.path} device={seg.device}")
+    results = []
+    for seed in ([0] if a.track_file else parse_seeds(a.seeds)):
+        rng = np.random.default_rng(1000 + seed)
+        style = TrackStyle.random(rng) if a.random_style else TrackStyle()
+        if a.track_file:
+            from racelab.track_studio.spec import TrackSpec
+            spec = TrackSpec.load(a.track_file)
+            if a.random_style:
+                spec.style = style
+            tr = spec.to_track()
+        else:
+            tr = oval(style=style) if a.track == "oval" else generate(seed, style=style)
+        ctrl = None
+        if a.controller:
+            from racelab.benchmark.run import ControllerSpec
+            d = json.loads((ROOT / "configs" / "controllers" / f"{a.controller}.json").read_text())
+            lat = cfg.video_latency
+            ctrl = ControllerSpec(a.controller, d.get("params", {}), d.get("gains", {})).build(
+                lat, cam.camera_ahead_of_rear_axle_m)
+        env = SimEnv(tr, cam, config=cfg, seed=seed,
+                     artifacts=CameraArtifacts.off() if a.no_artifacts else None)
+        r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl,
+                        max_throttle=1.0 if ctrl is not None else a.max_throttle,
+                        video_path=out_dir / f"{tr.name}.mp4" if a.video else None, detector=detector)
+        d = asdict(r)
+        d["seed"] = seed
+        results.append(d)
+        print(f"{tr.name:10s} laps={r.laps} times={[round(x, 2) for x in r.lap_times]} "
+              f"departures={r.departures} valid={r.valid} mean|lat|={1000 * r.mean_abs_lateral:.1f} mm "
+              f"stop={r.stop_reason} fps={r.sim_fps:.0f}")
+    ok = sum(1 for r in results if r["valid"] and r["laps"] >= a.laps)
+    summary = {"episodes": len(results), "clean_completed": ok, "args": vars(a)}
+    print(json.dumps(summary))
+    (out_dir / "results.json").write_text(json.dumps({"summary": summary, "episodes": results}, indent=2, default=str))
+    print("saved", out_dir)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>racelab - road annotation</title>
+<style>
+  :root { --bg:#14161a; --panel:#1d2026; --fg:#e6e6e6; --mute:#9aa0a6; --acc:#4aa3ff; --ok:#3ecf6e; --warn:#f0a020; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px system-ui, sans-serif; background:var(--bg); color:var(--fg); display:flex; height:100vh; }
+  aside { width:250px; background:var(--panel); padding:10px; overflow-y:auto; flex:none; }
+  main { flex:1; display:flex; flex-direction:column; min-width:0; }
+  header { padding:8px 12px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; border-bottom:1px solid #2a2e36; }
+  button { background:#2a2f38; color:var(--fg); border:1px solid #3a404b; border-radius:6px; padding:5px 10px; cursor:pointer; }
+  button:hover { border-color:var(--acc); }
+  button.on { background:var(--acc); color:#000; }
+  #wrap { flex:1; position:relative; overflow:hidden; }
+  canvas { position:absolute; inset:0; width:100%; height:100%; cursor:crosshair; }
+  .item { padding:3px 6px; border-radius:4px; cursor:pointer; display:flex; justify-content:space-between; }
+  .item:hover { background:#2a2f38; }
+  .item.cur { outline:1px solid var(--acc); }
+  .done { color:var(--ok); } .draft { color:var(--warn); } .none { color:var(--mute); }
+  #msg { color:var(--mute); margin-left:auto; }
+  .help { color:var(--mute); font-size:12px; line-height:1.5; margin-top:10px; }
+  a { color:var(--acc); }
+</style>
+</head>
+<body>
+<aside>
+  <div><b>Frames</b> <span id="count" class="help"></span></div>
+  <div id="list"></div>
+  <div class="help">
+    <b>Mark the drivable road surface</b> (incl. its painted lines), nothing else.<br>
+    Click: add point · Enter / double-click: close polygon · Backspace: remove last point ·
+    Right-click a polygon: delete it · Ctrl+Z: undo · A/S: add / subtract mode ·
+    N / P: next / previous frame · D: save as done.
+  </div>
+</aside>
+<main>
+  <header>
+    <button id="mAdd" class="on" title="A">Add road</button>
+    <button id="mSub" title="S">Subtract</button>
+    <button id="prefill" title="Proposal from the newest trained model - check and correct it">Model proposal</button>
+    <button id="clear">Clear</button>
+    <label><input type="range" id="alpha" min="0" max="90" value="40"> overlay</label>
+    <button id="saveDraft">Save draft</button>
+    <button id="saveDone" title="D">Save as done</button>
+    <span id="msg"></span>
+  </header>
+  <div id="wrap"><canvas id="cv"></canvas></div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const cv = $("cv"), ctx = cv.getContext("2d");
+let frames = [], cur = -1, img = null, polys = [], open = [], mode = "add", hist = [], source = "manual";
+let view = { s: 1, ox: 0, oy: 0 };
+
+function msg(t) { $("msg").textContent = t; }
+function snapshot() { hist.push(JSON.stringify({ polys, open })); if (hist.length > 100) hist.shift(); }
+function undo() { if (!hist.length) return; const h = JSON.parse(hist.pop()); polys = h.polys; open = h.open; draw(); }
+
+async function loadList() {
+  frames = await (await fetch("/api/annotate/frames")).json();
+  const n = frames.filter(f => f.status === "done").length;
+  $("count").textContent = `${n} done / ${frames.length}`;
+  $("list").innerHTML = frames.map((f, i) =>
+    `<div class="item ${i === cur ? "cur" : ""}" data-i="${i}"><span>${f.id.slice(-14)}</span><span class="${f.status}">${f.status}</span></div>`).join("")
+    || "<div class='help'>No frames yet. Run:<br><code>python scripts/real_frames.py extract &lt;video&gt;</code></div>";
+  for (const el of document.querySelectorAll(".item")) el.onclick = () => openFrame(+el.dataset.i);
+}
+
+async function openFrame(i) {
+  if (i < 0 || i >= frames.length) return;
+  cur = i; polys = []; open = []; hist = []; source = "manual";
+  const f = frames[i];
+  img = new Image();
+  img.src = `/api/annotate/image/${f.id}`;
+  await img.decode();
+  const r = await fetch(`/api/annotate/label/${f.id}`);
+  if (r.ok) { const a = await r.json(); polys = a.polygons || []; source = a.source || "manual"; }
+  fit(); draw(); loadList(); msg(`${f.id}  (${img.width}x${img.height})`);
+}
+
+function fit() {
+  const w = cv.clientWidth, h = cv.clientHeight;
+  cv.width = w * devicePixelRatio; cv.height = h * devicePixelRatio;
+  if (!img) return;
+  view.s = Math.min(w / img.width, h / img.height);
+  view.ox = (w - img.width * view.s) / 2; view.oy = (h - img.height * view.s) / 2;
+}
+const toImg = (e) => { const b = cv.getBoundingClientRect(); return [(e.clientX - b.left - view.ox) / view.s, (e.clientY - b.top - view.oy) / view.s]; };
+
+function path(pts) {
+  ctx.beginPath();
+  pts.forEach(([x, y], k) => { const X = view.ox + x * view.s, Y = view.oy + y * view.s; k ? ctx.lineTo(X, Y) : ctx.moveTo(X, Y); });
+}
+function draw() {
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  ctx.clearRect(0, 0, cv.width, cv.height);
+  if (!img) return;
+  ctx.drawImage(img, view.ox, view.oy, img.width * view.s, img.height * view.s);
+  // mask preview: draw adds/subs in order on an offscreen canvas
+  const off = document.createElement("canvas"); off.width = cv.width; off.height = cv.height;
+  const o = off.getContext("2d"); o.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  for (const p of polys) {
+    o.globalCompositeOperation = p.mode === "add" ? "source-over" : "destination-out";
+    o.beginPath(); p.points.forEach(([x, y], k) => { const X = view.ox + x * view.s, Y = view.oy + y * view.s; k ? o.lineTo(X, Y) : o.moveTo(X, Y); });
+    o.closePath(); o.fillStyle = "rgba(255,40,200,1)"; o.fill();
+  }
+  ctx.globalAlpha = $("alpha").value / 100; ctx.drawImage(off, 0, 0, cv.width / devicePixelRatio, cv.height / devicePixelRatio); ctx.globalAlpha = 1;
+  for (const p of polys) { path(p.points); ctx.closePath(); ctx.strokeStyle = p.mode === "add" ? "#ff4ad0" : "#40e0ff"; ctx.lineWidth = 1.5; ctx.stroke(); }
+  if (open.length) {
+    path(open); ctx.strokeStyle = mode === "add" ? "#ffe04a" : "#40e0ff"; ctx.lineWidth = 2; ctx.stroke();
+    for (const [x, y] of open) { ctx.fillStyle = "#ffe04a"; ctx.fillRect(view.ox + x * view.s - 3, view.oy + y * view.s - 3, 6, 6); }
+  }
+}
+function closeOpen() {
+  if (open.length >= 3) { snapshot(); polys.push({ mode, points: open.map(([x, y]) => [Math.round(x * 10) / 10, Math.round(y * 10) / 10]) }); }
+  open = []; draw();
+}
+function setMode(m) { mode = m; $("mAdd").classList.toggle("on", m === "add"); $("mSub").classList.toggle("on", m === "sub"); draw(); }
+
+function inside(pts, x, y) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+
+cv.addEventListener("click", (e) => {
+  if (!img) return;
+  const [x, y] = toImg(e);
+  if (x < 0 || y < 0 || x > img.width || y > img.height) return;
+  snapshot(); open.push([Math.min(img.width, Math.max(0, x)), Math.min(img.height, Math.max(0, y))]); draw();
+});
+cv.addEventListener("dblclick", (e) => { e.preventDefault(); open.pop(); closeOpen(); });
+cv.addEventListener("contextmenu", (e) => {
+  e.preventDefault(); const [x, y] = toImg(e);
+  for (let k = polys.length - 1; k >= 0; k--) if (inside(polys[k].points, x, y)) { snapshot(); polys.splice(k, 1); draw(); return; }
+});
+window.addEventListener("keydown", (e) => {
+  if (e.target.tagName === "INPUT") return;
+  if (e.key === "Enter") closeOpen();
+  else if (e.key === "Backspace") { e.preventDefault(); if (open.length) { snapshot(); open.pop(); draw(); } }
+  else if (e.key === "z" && (e.ctrlKey || e.metaKey)) undo();
+  else if (e.key === "a") setMode("add");
+  else if (e.key === "s") setMode("sub");
+  else if (e.key === "n") openFrame(cur + 1);
+  else if (e.key === "p") openFrame(cur - 1);
+  else if (e.key === "d") save("done");
+});
+window.addEventListener("resize", () => { fit(); draw(); });
+$("alpha").oninput = draw;
+$("mAdd").onclick = () => setMode("add");
+$("mSub").onclick = () => setMode("sub");
+$("clear").onclick = () => { snapshot(); polys = []; open = []; draw(); };
+$("prefill").onclick = async () => {
+  if (cur < 0) return;
+  const r = await fetch(`/api/annotate/prefill/${frames[cur].id}`, { method: "POST" });
+  const j = await r.json();
+  if (!r.ok) { msg(j.detail || "no proposal"); return; }
+  snapshot(); polys = j.polygons; source = "model-prefill+manual"; draw();
+  msg(`proposal from ${j.model} - check every edge before saving as done`);
+};
+async function save(status) {
+  if (cur < 0) return;
+  if (open.length >= 3) closeOpen();
+  const f = frames[cur];
+  const body = { schema_version: 1, size: [img.width, img.height], polygons: polys, annotator: "owner",
+                 source, status };
+  const r = await fetch(`/api/annotate/label/${f.id}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!r.ok) { msg("save failed: " + (await r.json()).detail); return; }
+  msg(`saved (${status})`); f.status = status;
+  if (status === "done") openFrame(cur + 1); else loadList();
+}
+$("saveDraft").onclick = () => save("draft");
+$("saveDone").onclick = () => save("done");
+
+loadList().then(() => { if (frames.length) openFrame(Math.max(0, frames.findIndex(f => f.status !== "done"))); });
+</script>
+</body>
+</html>

@@ -1,0 +1,281 @@
+"""Shared lateral/longitudinal control pipeline for path-following controllers (M4).
+
+Every controller receives only what the real car has: the perceived centreline in the
+camera ground frame, its confidence, the controller clock and an *estimated* frame age
+(configured/measured latency, never simulator ground truth). The pipeline is:
+
+1. confidence gate - a low-confidence path is replaced by the last good path for at most
+   ``hold_s`` (moved by dead reckoning), then the car is stopped;
+2. latency compensation - the path is moved into the pose the car is predicted to have
+   when the new command acts (frame age + actuator latency), by integrating a nominal
+   kinematic model over the controller's own command history (bounded deque);
+3. controller-specific steering angle (``_steer``);
+4. speed planner - curvature-limited speed, braking distance, confidence and latency caps;
+5. normalized command mapping + rate limits.
+
+Nominal-model parameters are calibration values with a status, not constants.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import deque
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from racelab.core.types import Command
+
+
+@dataclass
+class NominalModel:
+    """Controller-side vehicle model (dead reckoning + command mapping)."""
+
+    wheelbase_m: float = 0.0416          # VERIFIED-USER
+    steer_full_scale_deg: float = 25.0   # PROVISIONAL: |delta| for |steering| = 1
+    v_max_mps: float = 0.83              # MANUFACTURER (~3 km/h)
+    throttle_dead_zone: float = 0.08     # ASSUMPTION until the throttle-steps stand test
+    speed_tau_s: float = 0.2             # ASSUMPTION
+    camera_ahead_m: float = 0.037        # PROVISIONAL (camera ahead of rear axle)
+
+    def throttle_for(self, v: float) -> float:
+        if v <= 1e-3:
+            return 0.0
+        dz = self.throttle_dead_zone
+        return min(1.0, dz + (1 - dz) * v / self.v_max_mps)
+
+    def speed_for(self, throttle: float) -> float:
+        dz = self.throttle_dead_zone
+        return 0.0 if throttle <= dz else self.v_max_mps * (throttle - dz) / (1 - dz)
+
+    def steering_for(self, delta: float) -> float:
+        return max(-1.0, min(1.0, math.degrees(delta) / self.steer_full_scale_deg))
+
+    def delta_for(self, steering: float) -> float:
+        return math.radians(steering * self.steer_full_scale_deg)
+
+
+@dataclass
+class ControllerParams:
+    model: NominalModel = field(default_factory=NominalModel)
+    video_latency_s: float = 0.15        # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
+    actuator_latency_s: float = 0.03     # ASSUMPTION
+    compensate_latency: bool = True
+    min_confidence: float = 0.25
+    hold_s: float = 0.35                 # how long a lost path may be followed blind
+    hold_speed_factor: float = 0.6
+    # speed planner
+    v_cap_mps: float = 0.42              # overall cap (≈ throttle 0.5 at v_max 0.83)
+    a_lat_max: float = 1.5               # ASSUMPTION (m/s²)
+    a_brake: float = 1.5                 # ASSUMPTION (m/s²)
+    latency_speed_k: float = 0.09        # v <= k / total latency (m); 0 = off
+    conf_full_speed: float = 0.6
+    # output shaping
+    steer_rate_per_s: float = 6.0
+    throttle_rate_per_s: float = 2.0
+    history_s: float = 1.5
+
+
+@dataclass(frozen=True)
+class ControlOutput:
+    command: Command
+    path_xz: np.ndarray | None           # compensated path in the rear-axle frame (x right, z fwd)
+    target_xz: tuple[float, float] | None
+    curvature: float                     # 1/m, + = right (requested)
+    v_ref: float
+    status: str                          # ok | hold | lost
+
+
+def _poly_curvature(x: np.ndarray, z: np.ndarray) -> np.ndarray:
+    """Curvature (+ right) along x(z) from a weighted quadratic fit."""
+    if x.size < 3:
+        return np.zeros_like(z)
+    c2, c1, _ = np.polyfit(z, x, 2)
+    d1 = 2 * c2 * z + c1
+    return 2 * c2 / (1 + d1 * d1) ** 1.5
+
+
+class PathController:
+    name = "base"
+    complexity = 0   # ranking tie-break: simpler wins (PP < PID < MPC < AI)
+
+    def __init__(self, params: ControllerParams | None = None) -> None:
+        self.p = params or ControllerParams()
+        self.reset()
+
+    # ------------------------------------------------------------------ state
+    def reset(self) -> None:
+        self._hist: deque[tuple[float, Command]] = deque(maxlen=512)
+        self._last = Command.stop()
+        self._t_last: float | None = None
+        self._v_hat = 0.0
+        self._good: tuple[float, np.ndarray, np.ndarray] | None = None   # t, x, z (rear axle frame at t)
+        self._reset_impl()
+
+    def _reset_impl(self) -> None:
+        pass
+
+    # ------------------------------------------------------------------ model
+    def _speed_at(self, t: float) -> float:
+        """Speed estimate at time t from the command history (first-order response)."""
+        return self._v_hat
+
+    def _predict_motion(self, t0: float, t1: float) -> tuple[float, float, float]:
+        """Ego motion (dx right, dz fwd, dyaw + right) between t0 and t1 under the commands
+        that act in that interval (each command acts ``actuator_latency`` after it was sent)."""
+        m, p = self.p.model, self.p
+        if t1 <= t0:
+            return 0.0, 0.0, 0.0
+        x = z = yaw = 0.0
+        v = self._v_at_time(t0)
+        dt = 0.01
+        t = t0
+        while t < t1 - 1e-9:
+            h = min(dt, t1 - t)
+            cmd = self._cmd_acting_at(t)
+            v += (m.speed_for(cmd.throttle) - v) * min(1.0, h / m.speed_tau_s)
+            delta = m.delta_for(cmd.steering)
+            # yaw + = right; forward along heading
+            x += v * math.sin(yaw) * h
+            z += v * math.cos(yaw) * h
+            yaw += v / m.wheelbase_m * math.tan(delta) * h
+            t += h
+        del p
+        return x, z, yaw
+
+    def _cmd_acting_at(self, t: float) -> Command:
+        ta = t - self.p.actuator_latency_s
+        cmd = Command.stop()
+        for tc, c in self._hist:
+            if tc <= ta + 1e-9:
+                cmd = c
+            else:
+                break
+        return cmd
+
+    def _v_at_time(self, t: float) -> float:
+        """Integrate the nominal speed model over the history up to t."""
+        m = self.p.model
+        if not self._hist:
+            return 0.0
+        t_start = self._hist[0][0]
+        v, tt = 0.0, t_start
+        dt = 0.02
+        while tt < t - 1e-9:
+            h = min(dt, t - tt)
+            v += (m.speed_for(self._cmd_acting_at(tt).throttle) - v) * min(1.0, h / m.speed_tau_s)
+            tt += h
+        return v
+
+    @staticmethod
+    def _transform(x: np.ndarray, z: np.ndarray, motion: tuple[float, float, float]):
+        """Express points given in the old rear-axle frame in the moved frame."""
+        dx, dz, dyaw = motion
+        px, pz = x - dx, z - dz
+        c, s = math.cos(dyaw), math.sin(dyaw)
+        # rotate by -dyaw (dyaw + = turned right)
+        return c * px - s * pz, s * px + c * pz
+
+    # ------------------------------------------------------------------ main
+    def step(self, x_cam: np.ndarray, z_cam: np.ndarray, confidence: float, t: float,
+             frame_age_s: float | None = None) -> ControlOutput:
+        p, m = self.p, self.p.model
+        age = p.video_latency_s if frame_age_s is None else frame_age_s
+        t_cap = t - age
+        x = np.asarray(x_cam, float)
+        z = np.asarray(z_cam, float) + m.camera_ahead_m
+        ok = np.isfinite(x) & np.isfinite(z)
+        x, z = x[ok], z[ok]
+        status = "ok"
+        if confidence >= p.min_confidence and x.size >= 3:
+            self._good = (t_cap, x, z)
+        elif self._good is not None and t - self._good[0] - age <= p.hold_s:
+            t_cap, x, z = self._good
+            status = "hold"
+        else:
+            status = "lost"
+        if status == "lost":
+            out = self._shape(Command(self._last.steering, 0.0), t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, 0.0, "lost")
+        if p.compensate_latency:
+            motion = self._predict_motion(t_cap, t + p.actuator_latency_s)
+            x, z = self._transform(x, z, motion)
+        ahead = z > 0.0
+        if ahead.sum() < 3:
+            out = self._shape(Command(self._last.steering, 0.0), t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, 0.0, "lost")
+        x, z = x[ahead], z[ahead]
+        v_now = self._v_at_time(t + p.actuator_latency_s)
+        delta, kappa, target = self._steer(x, z, v_now, t)
+        v_ref = self._plan_speed(x, z, confidence if status == "ok" else 0.0, status)
+        cmd = Command(m.steering_for(delta), m.throttle_for(v_ref))
+        out = self._shape(cmd, t)
+        self._record(t, out)
+        return ControlOutput(out, np.stack([x, z], 1), target, kappa, v_ref, status)
+
+    def _record(self, t: float, cmd: Command) -> None:
+        self._hist.append((t, cmd))
+        while self._hist and self._hist[0][0] < t - self.p.history_s:
+            self._hist.popleft()
+
+    def _plan_speed(self, x: np.ndarray, z: np.ndarray, confidence: float, status: str) -> float:
+        p = self.p
+        v = p.v_cap_mps
+        lat = p.video_latency_s + p.actuator_latency_s
+        if p.latency_speed_k > 0 and lat > 0:
+            v = min(v, p.latency_speed_k / lat)
+        kap = np.abs(_poly_curvature(x, z))
+        dist = np.hypot(x, z)
+        v_curve = np.sqrt(p.a_lat_max / np.maximum(kap, 1e-6))
+        # reach the curve speed at each point with a_brake from now
+        v_allow = np.sqrt(v_curve ** 2 + 2 * p.a_brake * np.maximum(0.0, dist - 0.05))
+        v = min(v, float(v_curve[0]) if v_curve.size else v, float(v_allow.min()) if v_allow.size else v)
+        if status == "hold":
+            v *= p.hold_speed_factor
+        else:
+            v *= min(1.0, confidence / p.conf_full_speed)
+        return max(0.0, v)
+
+    def _shape(self, cmd: Command, t: float) -> Command:
+        if self._t_last is None:
+            self._t_last, self._last = t, cmd
+            return cmd
+        dt = max(0.0, t - self._t_last)
+        ds = self.p.steer_rate_per_s * dt
+        dthr = self.p.throttle_rate_per_s * dt
+        s = self._last.steering + max(-ds, min(ds, cmd.steering - self._last.steering))
+        thr = cmd.throttle if cmd.throttle < self._last.throttle else min(cmd.throttle, self._last.throttle + dthr)
+        self._last, self._t_last = Command(s, thr), t
+        return self._last
+
+    # ------------------------------------------------------------------ override
+    def _steer(self, x: np.ndarray, z: np.ndarray, v: float, t: float):
+        """Return (delta rad + right, requested curvature, target point or None)."""
+        raise NotImplementedError
+
+
+def point_at_distance(x: np.ndarray, z: np.ndarray, L: float) -> tuple[float, float] | None:
+    d = np.hypot(x, z)
+    order = np.argsort(d)
+    x, z, d = x[order], z[order], d[order]
+    if d.size < 2:
+        return None
+    if d[-1] <= L:
+        return float(x[-1]), float(z[-1])
+    i = int(np.searchsorted(d, L))
+    if i == 0:
+        return float(x[0]), float(z[0])
+    f = (L - d[i - 1]) / max(1e-9, d[i] - d[i - 1])
+    return float(x[i - 1] + f * (x[i] - x[i - 1])), float(z[i - 1] + f * (z[i] - z[i - 1]))
+
+
+def fit_path(x: np.ndarray, z: np.ndarray) -> tuple[float, float, float]:
+    """Quadratic x(z) = a + b z + c z² (rear-axle frame)."""
+    if x.size >= 3:
+        c, b, a = np.polyfit(z, x, 2)
+    else:
+        b, a = np.polyfit(z, x, 1)
+        c = 0.0
+    return float(a), float(b), float(c)

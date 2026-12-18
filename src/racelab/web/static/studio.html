@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>racelab · Track Studio</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/studio.css">
+</head>
+<body>
+  <header>
+    <h1>racelab <span class="muted">Track Studio</span></h1>
+    <span id="feas" class="pill">…</span>
+    <span id="geo" class="pill">…</span>
+    <a class="pill" href="/">Live</a>
+  </header>
+
+  <main class="studio">
+    <section class="canvas-wrap">
+      <canvas id="cv" aria-label="Track editor: drag points to move, double-click to add, right-click to delete"></canvas>
+      <p class="muted small">Drag a point to move it · double-click the road to add a point · right-click a point to delete it ·
+        Ctrl+Z undo · wheel to zoom, drag empty space to pan. Point 0 (green) is the start line; the arrow is the driving direction.</p>
+      <div class="fpv">
+        <img id="fpv" alt="Simulated FPV camera view at the selected position">
+        <label class="small">FPV preview at <span id="fpv-s">0.00</span> m
+          <input id="fpv-pos" type="range" min="0" max="1" step="0.005" value="0"></label>
+      </div>
+    </section>
+
+    <aside class="panel">
+      <div class="row two">
+        <label class="small">Name <input id="name" value="my_track" maxlength="64"></label>
+        <label class="small">Road width (m) <input id="width" type="number" step="0.01" min="0.05" max="1" value="0.27"></label>
+      </div>
+      <div class="row three">
+        <button id="reverse" title="drive the other way">Reverse</button>
+        <button id="restart" title="make the selected point the start line">Set start</button>
+        <button id="undo">Undo</button>
+      </div>
+
+      <details open>
+        <summary>Generate</summary>
+        <div class="row two">
+          <label class="small">Family <select id="family"></select></label>
+          <label class="small">Seed <input id="seed" type="number" value="0"></label>
+        </div>
+        <label class="small">Difficulty <span id="diff-v">0.5</span>
+          <input id="difficulty" type="range" min="0" max="1" step="0.05" value="0.5"></label>
+        <div class="row two">
+          <label class="check"><input id="cw" type="checkbox"> clockwise</label>
+          <label class="check"><input id="rstyle" type="checkbox"> random colours</label>
+        </div>
+        <button id="gen" class="go">Generate</button>
+      </details>
+
+      <details>
+        <summary>Import image (top-down)</summary>
+        <input id="file" type="file" accept="image/png,image/jpeg">
+        <div class="row two">
+          <label class="small">Road width (m) <input id="imp-width" type="number" step="0.01" placeholder="0.27"></label>
+          <label class="small">m / px <input id="imp-mpp" type="number" step="0.0001" placeholder="optional"></label>
+        </div>
+        <button id="import">Import</button>
+        <img id="imp-preview" class="imp" alt="Import result: road mask and centreline" hidden>
+      </details>
+
+      <details>
+        <summary>Car limits (what-if)</summary>
+        <div class="row two">
+          <label class="small">Left full-scale (°) <input id="v-left" type="number" step="1"></label>
+          <label class="small">Right full-scale (°) <input id="v-right" type="number" step="1"></label>
+        </div>
+        <p class="muted small">Defaults are the simulator's PROVISIONAL values. The real car's left lock may be much smaller.</p>
+      </details>
+
+      <h2 class="small">Feasibility</h2>
+      <ul id="checks" class="checks"></ul>
+
+      <h2 class="small">Saved tracks</h2>
+      <div class="row two">
+        <button id="save" class="go">Save</button>
+        <button id="download">Download JSON</button>
+      </div>
+      <ul id="tracks" class="tracks"></ul>
+      <p id="msg" class="small" role="status"></p>
+    </aside>
+  </main>
+  <script src="/static/studio.js"></script>
+</body>
+</html>

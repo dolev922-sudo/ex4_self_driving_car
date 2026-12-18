@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "name": "xk6401_camera_provisional",
+  "status": "PROVISIONAL",
+  "notes": "Flat-ground model until the checkerboard calibration (PROJECT_PLAN calibration step 6). Model and horizon chosen on 2026-12-16 by comparing bird's-eye renders of a straight-road frame (video 2026110811251900 frame 707): equidistant/120 deg gives parallel road edges and evenly spaced dashes, pinhole/120 does not. Pitch varies per frame (bumps); not estimated yet.",
+  "height_m": 0.032,
+  "height_status": "VERIFIED-USER (lens height 32 mm)",
+  "hfov_deg": 120.0,
+  "hfov_status": "MANUFACTURER (120 deg, axis unspecified; assumed horizontal)",
+  "horizon_frac": 0.555,
+  "horizon_status": "PROVISIONAL (vanishing point of a straight road, video 2026110811251900 frame 707)",
+  "camera_ahead_of_rear_axle_m": 0.037,
+  "camera_ahead_status": "ASSUMPTION (wheelbase 41.6 mm, symmetric overhangs, lens 16.5 mm behind front)",
+  "model": "equidistant",
+  "model_status": "PROVISIONAL (visual BEV comparison, see notes)"
+}

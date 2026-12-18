@@ -55,3 +55,152 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Lane departure = vehicle footprint (sim) / any wheel (physical) outside the outer road
   boundaries. Centerline markings are optional visual features, never boundaries.
 - Target path = road centre by default (configurable racing-line offset later).
+
+## D-012 · 2026-12-16 · Proposed — Calibration profiles as JSON (stdlib), not YAML
+- Avoids a PyYAML dependency for M1; schema-versioned (`schema_version: 1`).
+  Profiles: `configs/vehicles/*.json`, status field PROVISIONAL/VERIFIED.
+
+## D-013 · 2026-12-16 · Proposed — Safety faults latch (v1)
+- Any SR-03 condition (NaN, deadline miss, stale frame, low confidence) moves ARMED →
+  FAULT, which publishes stop and requires `acknowledge()` + re-`arm()` (SR-08).
+  Conservative; may be relaxed for brief low-confidence dips after real-video tests,
+  only by a new decision.
+
+## D-014 · 2026-12-16 · Proposed — Stand tests use a raw override behind the heartbeat
+- Raw-byte stand tests (`RawOverrideEncoder`) still go through the heartbeat thread and
+  its staleness rule; the only path that bypasses it is the deliberate `diff` case C
+  (burst, hypothesis H1) and the `failsafe` silence (SR-10), both stand-only.
+
+## D-015 · 2026-12-16 · Proposed — Perception in bird's-eye view with an equidistant camera model
+- The lens is ~32 mm above the floor: the bottom image row is ~3–4 cm ahead and only
+  ~12 cm wide, so road edges appear only near the horizon. Image-space width priors failed
+  on the real videos; on a metric ground grid road width and marking width are constant.
+- Equidistant (fisheye) vs pinhole chosen by comparing bird's-eye renders of a straight-road
+  frame (parallel edges, even dash spacing). PROVISIONAL until checkerboard calibration.
+
+## D-016 · 2026-12-16 · Proposed — Markings inside the road: hole filling + width-checked bridging
+- Dashed centre lines become enclosed islands in BEV → filled. Thin continuous lines are
+  bridged only if the merged run matches the learned road width; generic gap bridging and
+  morphological closing are off because they also bridge solid edge lines between two
+  adjacent roads (observed on the real track).
+
+## D-017 · 2026-12-16 · Proposed — Sim camera = perception camera (ray map + remap)
+- FPV frames are rendered by precomputing, per output pixel, the ground point of its ray
+  with the same `CameraModel` used by perception, then sampling a 2 mm/px track texture
+  with `cv2.remap`. Lens model, horizon and pitch therefore cannot drift between sim and
+  perception; when the camera is calibrated, both change together.
+- Flat-floor world only (no 3-D objects); bumps are approximated by vertical image jitter.
+
+## D-018 · 2026-12-16 · Proposed — Sim timing: deliver frames after latency, act after actuator latency
+- `SimEnv.step` returns the newest frame whose capture time + `video_latency` has passed,
+  and commands act after `actuator_latency`. Both are ASSUMPTION (0.10 s / 0.03 s) until
+  the M1 g2g measurement; the instructor code suggested ~1 s (KI-2), so batches must be
+  re-run with the measured value.
+
+## D-019 · 2026-12-16 · Proposed — One control pipeline for all classical controllers
+- PP, PID and MPC differ only in the steering law. Confidence gate with a short blind
+  "hold" (≤ 0.35 s, reduced speed), latency compensation, speed planner, command mapping
+  and rate limits are shared (`controllers/base.py`), so the benchmark compares steering
+  laws, not plumbing.
+- Latency compensation dead-reckons the controller's *own command history* through a
+  nominal kinematic model over (estimated frame age + actuator latency). No ground truth.
+  The frame age is `now - t_receive + configured video latency` — what the live system
+  can compute; the configured latency comes from the M1 g2g measurement.
+
+## D-020 · 2026-12-16 · Proposed — Benchmark v1: randomized held-out suite, lexicographic ranking
+- Tuning and held-out scenarios come from disjoint seed ranges; tuners see only tuning
+  seeds. Each scenario randomizes track, mat colours, latencies (0.08–0.30 s), latency
+  estimate error (±20 %), steering asymmetry/trim, top speed, dead-zone, motor lag,
+  understeer and frame drops. Race = 60 s standing start; clean = ≥ 1 lap, no departure,
+  no safety fault. Ranking = PROJECT_PLAN policy (safety, retention, first lap, laps/60 s,
+  best lap, deadline misses, then simplicity).
+- Random search instead of Optuna (not installed); same role as the "training mechanism".
+
+## D-021 · 2026-12-16 · Proposed — Live page: refuse to arm without live video
+- `LiveSession.arm()` raises if no camera frame arrived within `max_frame_age_s`.
+  Arming first would latch a stale-frame FAULT immediately (found by a test); refusing
+  gives the operator a clear message instead. The supervisor still faults on stale video
+  once armed. Real-car mode needs `--car --i-confirm-safe-environment`, typing `CAR`, and
+  a confirmation in the page; it starts DISARMED (stop packets only). Server binds
+  127.0.0.1 by default.
+
+## D-022 · 2026-12-18 · Proposed — Track Studio: control-point specs, per-side feasibility
+- A track is edited as a closed loop of control points joined by a **centripetal
+  Catmull-Rom** spline (passes through the points, no cusps inside a segment). File =
+  JSON schema v2, a superset of the simulator's v1 track file (it also stores the sampled
+  centre), so every studio track drives the simulator, the live sim page and the
+  benchmark without conversion.
+- Feasibility limits come from `VehicleParams` (never hard-coded) and turning radius is
+  checked **per side** (left turns vs the left lock, right vs right), because the real
+  steering is asymmetric. Errors: turn radius < 1.3 × car minimum, road overlapping
+  itself, road narrower than 3 car widths, footprint larger than the mat (if given).
+  Warnings: neighbouring stretches closer than 1.6 widths (perception), curvature rate
+  above the servo slew limit, no near-straight after the start line, unusual width/length.
+- Generator families: `fourier` (M3), `blob` (spline through jittered points), `fillet`
+  (polygon with arc corners: straights + constant-radius turns, like printed mats).
+  Rejection sampling until feasible; deterministic per seed and family.
+- Web editor at `/studio` (standalone `scripts/track_studio.py`, and inside the Live
+  server). Track names are restricted to `[A-Za-z0-9_-]` so requests cannot escape the
+  tracks folder; saving never overwrites silently.
+
+## D-023 · 2026-12-18 · Proposed — Image import: colour-agnostic "constant-width ring"
+- The road is the colour region that forms a ring with a near-constant width (k-means
+  colour layers or a user-picked road pixel). The floor/verge around a road is also a
+  ring but its width varies, which rejects it. Painted lines are merged back when the
+  union is still a constant-width ring. Centreline = midpoints between the outer and inner
+  boundary; scale from metres/px, else from a given road width, else the PROVISIONAL
+  0.27 m (recorded as an ASSUMPTION in the file).
+- Limitation (KI-26): fails when the road has the same colour as the mat border (true
+  for the class mat photo). The editor is the fallback; the class mat was traced by hand.
+
+## D-024 · 2026-12-18 · Proposed — Class mat as a reference track
+- `tracks/class_mat.json` was traced from the assignment's top-down photo (straights, arcs,
+  two Bézier blends), oriented by the mat's chevrons, starting at the chequered line.
+  It is the primary sim track for M9 preparation. Scale depends on the real road width
+  (owner to measure); all radii and lengths scale with it.
+
+## D-025 · 2026-12-18 · Proposed — Neural road segmentation trained on synthetic data only
+- Small U-Net written in plain PyTorch (1.9 M parameters, 320×176 input, no pretrained
+  weights, no `segmentation-models-pytorch`): enough capacity for a 2-class mask, ~2 ms on
+  the RTX 4070, nothing to download.
+- Training data is generated on the fly from the M3 renderer with a pixel-exact label
+  (same lookup maps as the image) and heavy domain randomisation: Track Studio families +
+  the class mat at random scale, random and "printed-mat" colours, camera height / FOV /
+  horizon / roll, exposure, white balance, noise, blur, JPEG, shadows, glare. Above the
+  horizon, crops from the upper 40 % of the class videos may be used as room background
+  (no road pixels, no labels taken from them).
+- Real frames are **not** used for training, so a real-frame score is an honest held-out
+  number. Fine-tuning on owner-annotated frames is possible later; then whole clips must
+  be held out.
+- PyTorch 2.14.1+cu130 in `.venv` (D-002 Python 3.13). torch is imported lazily: the live
+  path and all non-neural code run without it.
+
+## D-026 · 2026-12-18 · Proposed — Neural and hybrid lane detectors reuse the M2 geometry
+- `NeuralLaneDetector` replaces only the road mask of `ClassicalLaneDetector`; the
+  bird's-eye scan, robust fit, width prior, tracking and confidence stay identical, so the
+  controllers and the benchmark need no change.
+- `neural`: mask = network probability > 0.5 (the colour seed is not required).
+  `hybrid`: average of the network probability and the colour mask while the colour seed
+  agrees, else the network alone.
+- Real-frame labels: polygons drawn by the owner in `/annotate` (model proposal allowed,
+  recorded as `model-prefill+manual`); only `status = done` counts. Splits by whole clip.
+
+## D-027 · 2026-12-18 · Proposed — Learned controller = MLP steering law inside the M4 pipeline
+- The learned controller (`controllers/learned.py`) gets exactly what PID / MPC get (the
+  perceived centreline, its confidence, its own command history) and keeps the shared
+  confidence gate, latency compensation, speed planner and rate limits. The 2x64 tanh MLP
+  outputs the steering angle and a speed factor (0.6-1.4 x the planner speed). Inference
+  is numpy only (no torch on the live path).
+- Training (`training/driving.py`): tuned MPC as expert -> behaviour cloning + DAgger
+  (expert labels the states the student visits) -> PPO fine-tuning with curriculum
+  (easy -> full -> hard ranges) and domain randomisation (car, latency, latency estimate,
+  perception noise / bias / dropouts / range). Reward = progress - lateral error - jerk,
+  -10 and episode end when the car leaves the road.
+- Training runs in a camera-less `PathEnv` (~600-900 decisions/s per core) whose
+  "perceived path" is made from the track geometry and corrupted like the detector output
+  (quadratic fit, function of z, delivered late). Ground truth is used there only as a
+  label/reward source, never by the controller (CLAUDE.md rule; the import test covers
+  `controllers/`). Training tracks are seeds >= 500 000 and never the class mat.
+- Deployment rule: the learned controller is used only if it beats the classical
+  controllers under the M4 ranking policy on the *rendered* held-out benchmark with real
+  perception in the loop (`benchmark.py --learned`).

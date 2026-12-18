@@ -25,9 +25,84 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-3 Steering neutral ≈100 vs. code CENTER=128; instructor clamp 64–192 may not reach left lock.
 - KI-4 Recordings are variable-frame-rate (σ 24 ms frame interval) → CSV must use PTS.
 - KI-5 PyBullet has no Windows PyPI wheel.
-- KI-6 This development session runs in a Linux cloud container: it cannot reach the car,
+- KI-6 (resolved 2026-12-16 for local sessions) The M0 session ran in a Linux cloud container: it cannot reach the car,
   the Windows laptop, or its GPU. All hardware tests must run on the owner's laptop.
 - KI-7 Firmware failsafe on comms loss unknown.
+
+- KI-8 Laptop Python is the Microsoft Store build (3.13.14, `WindowsApps` path). Works for
+  tests; Store Python sandboxes `%LOCALAPPDATA%` writes — prefer a project `.venv` (pending
+  owner approval to create one and `pip install`).
+- KI-9 PyAV (`av`) and `ffmpeg` are not installed on the laptop → only the OpenCV backend
+  can be benchmarked until approved (`pip install av`).
+- KI-10 `getsockname()` on an unbound UDP socket fails on Windows before the first send;
+  handled (`local_address` returns None, `route_source_ip()` used for H3 evidence).
+- KI-11 g2g latency method is ambiguous if the true latency exceeds 2 × `--min-period`
+  (polarity aliasing); default min period 2 s.
+
+- KI-12 Perception fails at junctions / crossings with extra markings and when the car
+  points across the road; confidence usually (not always) drops there.
+- KI-13 Camera geometry is PROVISIONAL (horizon 0.555·H, equidistant 120°, principal point
+  = centre); per-frame pitch changes from bumps are not estimated → distance errors far ahead.
+- KI-14 Road-width prior 0.27 m is estimated from video, not measured.
+- KI-15 The overlay MP4 carries a constant frame-rate tag (container avg FPS); exact per-frame
+  times are in `frames.csv` (PTS). Frame count is identical to the source.
+- KI-16 Only 2 of the 4 listed videos were found; no annotated real frames → no accuracy metric yet.
+
+- KI-17 Sim: with 0.2 s video latency the current Pure Pursuit fails at max throttle 0.5
+  (0/10) but succeeds at 0.3 (10/10). No latency compensation yet (M4). Real latency unknown.
+- KI-18 Sim: with random mat colours 4/10 runs were too slow (no departures): perception
+  confidence drops → planner commands speed 0 → stop-and-go. Seed 8 drives ~3–5 cm off
+  centre on one section (still on the road). To investigate in M4/M6.
+- KI-19 Sim realism gaps: flat world, plain backdrop (no people/furniture/glare), no
+  junctions or overlapping roads, kinematic (no slip) vehicle; vehicle/latency parameters
+  are ASSUMPTION. Sim results do not predict physical performance until calibrated (M9).
+- KI-26 Image import fails on the class mat photo: the road and the mat border share one
+  dark colour, so no constant-width ring exists ("no closed road found"). Works on scans or
+  drawings where the road differs from its surroundings (tests: rendered mats, 5 colour
+  schemes, centreline < 5 mm mean error). Perspective photos are not rectified.
+- KI-27 The class mat is tight: at the assumed road width 0.27 m its sharpest turns have
+  R ≈ 0.10–0.13 m (left and right). The sim car (±25°, R_min 0.089 m) drives it, but below
+  the 1.3× margin; a car with the PROVISIONAL ~8° left lock (R_min ≈ 0.30 m) could not.
+  The real steering angles (M9 calibration) and the real road width decide this.
+  Parallel stretches are only ~0.29 m apart centre-to-centre (neighbouring road visible
+  in the camera) → perception risk.
+- KI-28 Catmull-Rom curvature depends on point spacing: sparse points undershoot arc radii
+  (12 points on a circle: R −15 %). The feasibility check always measures the spline that
+  is actually driven, so it stays correct; keep control points ≤ ~5 cm apart on tight arcs.
+- KI-24 Firmware failsafe ≈ 1.1 s (owner estimate): on a Wi-Fi drop the car keeps its last
+  command for ~1 s; our heartbeat cannot help if the link itself is lost. Keep speeds low.
+- KI-25 (FIXED 2026-12-18) g2g runs reported 1.1–3.8 s samples (up to every other sample in
+  run 3): camera auto-exposure drifted a steady patch across the threshold and the matcher
+  paired that spurious transition with the previous toggle. `LatencyMatcher` now matches each
+  toggle at most once; spurious transitions count as `unmatched`. Old JSON summaries
+  (median/p95) of 2026-12-17 include the artefacts; the documented values exclude them.
+- KI-21 M4 held-out benchmark: best 94.0 % clean races (target 95 %). Remaining failures
+  are perception dropouts on random-colour mats (see KI-18); fix belongs to M6.
+- KI-22 Controller nominal model (steer full-scale 25°, dead-zone 0.08, motor lag) is
+  PROVISIONAL; tuned gains in `configs/controllers/` are sim-tuned and must be re-checked
+  at low speed on the real car.
+- KI-23 `fastapi.testclient` warns that `httpx` use is deprecated (Starlette); harmless.
+- KI-20 Sim speed: 640×360 frames with artefacts render at ~80 FPS and the closed loop
+  runs at ~2× real time (perception-bound); 1000+ FPS only for physics / camera-less env /
+  320×180 clean rendering.
+
+- KI-29 The road U-Net is trained on synthetic data only and does **not** transfer to the
+  real class mat: on real frames it marks much of the printed verge as road and parts of
+  the real dark asphalt as not-road (visual check, 12 frames). Network-only lane estimates
+  are valid on 70-72 % of real frames vs 89 % for the classical detector. Fix needs real
+  labels (owner annotation in `/annotate`, then fine-tuning) - M6 follow-up.
+- KI-30 No real-frame ground truth yet: the M6 exit metric (IoU / centreline error on
+  real held-out frames) cannot be computed until frames are annotated with status
+  "done". Only label-free proxies (valid rate, frame-to-frame jitter) were measured.
+- KI-31 `hybrid` mode is close to the classical detector while the colour seed agrees
+  (the colour mask dominates the average); the network only takes over where the colour
+  model fails. Gains on real video are small (+1.3 / +2.9 pp valid rate).
+- KI-32 The learned driving controller is faster than PID/MPC in the held-out benchmark
+  but has more departures (92 % vs 94 % clean); per the ranking policy it is not
+  deployed. Trained in a camera-less env whose perception-error model is an assumption.
+- KI-33 Training throughput: synthetic segmentation data ~25-70 ms/sample (CPU);
+  14 DataLoader workers + a 128-sample shuffle buffer fit in 16 GB RAM, 12 workers with a
+  float buffer did not (Windows error 1455).
 
 ## Open questions for the owner
 
