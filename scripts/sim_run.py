@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -80,6 +81,9 @@ def main() -> None:
     ap.add_argument("--track-file", default=None, help="Track Studio JSON; overrides --track/--seeds")
     ap.add_argument("--controller", default=None,
                     help="pure_pursuit|pid|mpc with tuned gains from configs/controllers/ (default: untuned PP)")
+    ap.add_argument("--perception", choices=["classical", "neural", "hybrid"], default="classical",
+                    help="lane detector (neural/hybrid need torch + a model in models/road_unet)")
+    ap.add_argument("--model", default=None, help="road U-Net checkpoint (default: newest)")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--laps", type=int, default=2)
     ap.add_argument("--time", type=float, default=60.0)
@@ -102,6 +106,15 @@ def main() -> None:
     cfg = SimConfig()
     if a.latency is not None:
         cfg.video_latency = a.latency
+    detector = None
+    if a.perception != "classical":
+        from racelab.perception.classical import DetectorParams
+        from racelab.perception.neural import NeuralLaneDetector, RoadSegmenter, load_default_segmenter
+        seg = RoadSegmenter(a.model) if a.model else load_default_segmenter()
+        if seg is None:
+            sys.exit("no road model in models/road_unet - train one (scripts/train_segmentation.py)")
+        detector = NeuralLaneDetector(cam, seg, DetectorParams(work_width=cfg.width), mode=a.perception)
+        print(f"perception={a.perception} model={seg.info.path} device={seg.device}")
     results = []
     for seed in ([0] if a.track_file else parse_seeds(a.seeds)):
         rng = np.random.default_rng(1000 + seed)
@@ -125,7 +138,7 @@ def main() -> None:
                      artifacts=CameraArtifacts.off() if a.no_artifacts else None)
         r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl,
                         max_throttle=1.0 if ctrl is not None else a.max_throttle,
-                        video_path=out_dir / f"{tr.name}.mp4" if a.video else None)
+                        video_path=out_dir / f"{tr.name}.mp4" if a.video else None, detector=detector)
         d = asdict(r)
         d["seed"] = seed
         results.append(d)

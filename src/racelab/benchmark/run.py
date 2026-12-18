@@ -34,10 +34,16 @@ class ControllerSpec:
     def build(self, latency_estimate: float, camera_ahead: float):
         cp = ControllerParams(**self.params)
         cp = replace(cp, video_latency_s=latency_estimate, model=NominalModel(camera_ahead_m=camera_ahead))
+        if self.name == "learned":                 # M7: gains = {"weights": "models/driving/x.npz"}
+            from racelab.controllers.learned import LearnedController
+            w = Path(self.gains["weights"])
+            return LearnedController(cp, w if w.is_absolute() else ROOT / w)
         return CONTROLLERS[self.name](cp, GAINS[self.name](**self.gains))
 
     @property
     def complexity(self) -> int:
+        if self.name == "learned":
+            return 4
         return CONTROLLERS[self.name].complexity
 
 

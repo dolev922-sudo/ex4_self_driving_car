@@ -158,3 +158,49 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   two Bézier blends), oriented by the mat's chevrons, starting at the chequered line.
   It is the primary sim track for M9 preparation. Scale depends on the real road width
   (owner to measure); all radii and lengths scale with it.
+
+## D-025 · 2026-12-18 · Proposed — Neural road segmentation trained on synthetic data only
+- Small U-Net written in plain PyTorch (1.9 M parameters, 320×176 input, no pretrained
+  weights, no `segmentation-models-pytorch`): enough capacity for a 2-class mask, ~2 ms on
+  the RTX 4070, nothing to download.
+- Training data is generated on the fly from the M3 renderer with a pixel-exact label
+  (same lookup maps as the image) and heavy domain randomisation: Track Studio families +
+  the class mat at random scale, random and "printed-mat" colours, camera height / FOV /
+  horizon / roll, exposure, white balance, noise, blur, JPEG, shadows, glare. Above the
+  horizon, crops from the upper 40 % of the class videos may be used as room background
+  (no road pixels, no labels taken from them).
+- Real frames are **not** used for training, so a real-frame score is an honest held-out
+  number. Fine-tuning on owner-annotated frames is possible later; then whole clips must
+  be held out.
+- PyTorch 2.14.1+cu130 in `.venv` (D-002 Python 3.13). torch is imported lazily: the live
+  path and all non-neural code run without it.
+
+## D-026 · 2026-12-18 · Proposed — Neural and hybrid lane detectors reuse the M2 geometry
+- `NeuralLaneDetector` replaces only the road mask of `ClassicalLaneDetector`; the
+  bird's-eye scan, robust fit, width prior, tracking and confidence stay identical, so the
+  controllers and the benchmark need no change.
+- `neural`: mask = network probability > 0.5 (the colour seed is not required).
+  `hybrid`: average of the network probability and the colour mask while the colour seed
+  agrees, else the network alone.
+- Real-frame labels: polygons drawn by the owner in `/annotate` (model proposal allowed,
+  recorded as `model-prefill+manual`); only `status = done` counts. Splits by whole clip.
+
+## D-027 · 2026-12-18 · Proposed — Learned controller = MLP steering law inside the M4 pipeline
+- The learned controller (`controllers/learned.py`) gets exactly what PID / MPC get (the
+  perceived centreline, its confidence, its own command history) and keeps the shared
+  confidence gate, latency compensation, speed planner and rate limits. The 2x64 tanh MLP
+  outputs the steering angle and a speed factor (0.6-1.4 x the planner speed). Inference
+  is numpy only (no torch on the live path).
+- Training (`training/driving.py`): tuned MPC as expert -> behaviour cloning + DAgger
+  (expert labels the states the student visits) -> PPO fine-tuning with curriculum
+  (easy -> full -> hard ranges) and domain randomisation (car, latency, latency estimate,
+  perception noise / bias / dropouts / range). Reward = progress - lateral error - jerk,
+  -10 and episode end when the car leaves the road.
+- Training runs in a camera-less `PathEnv` (~600-900 decisions/s per core) whose
+  "perceived path" is made from the track geometry and corrupted like the detector output
+  (quadratic fit, function of z, delivered late). Ground truth is used there only as a
+  label/reward source, never by the controller (CLAUDE.md rule; the import test covers
+  `controllers/`). Training tracks are seeds >= 500 000 and never the class mat.
+- Deployment rule: the learned controller is used only if it beats the classical
+  controllers under the M4 ranking policy on the *rendered* held-out benchmark with real
+  perception in the loop (`benchmark.py --learned`).

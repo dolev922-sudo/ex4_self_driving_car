@@ -26,7 +26,7 @@ Out of scope: reverse driving, obstacle avoidance, roads without visible boundar
 cloud services.
 
 ## Status
-M1–M5 delivered in software (M1 stand tests done by the owner; physical laps pending) — see
+M1–M7 delivered in software (M1 stand tests done by the owner; physical laps pending) — see
 [`PROJECT_STATUS.md`](PROJECT_STATUS.md).
 
 ## Quick start (Windows, project venv)
@@ -40,7 +40,9 @@ Other tools: `scripts/process_video.py` (recorded video → overlay + CSV),
 `scripts/sim_run.py` / `scripts/sim_drive.py` (simulator), `scripts/benchmark.py`
 (controller tuning + held-out benchmark), `scripts/track_studio.py` (track generator,
 editor, image import, feasibility checks; tracks in [`tracks/`](tracks/README.md), incl. the
-class mat), `scripts/stand_test.py` (car on a stand — only per `docs/HIL_STAND_PROCEDURE.md`).
+class mat), `scripts/train_segmentation.py` + `scripts/real_frames.py` (M6 road
+segmentation, real-frame annotation and evaluation), `scripts/train_driving.py` (M7 learned
+controller: BC/DAgger + PPO), `scripts/stand_test.py` (car on a stand — only per `docs/HIL_STAND_PROCEDURE.md`).
 
 ## Documents
 | Doc | Content |

@@ -138,6 +138,7 @@ class ClassicalLaneDetector:
         H = int(round(H0 * W / W0))
         scale = W0 / W
         small = cv2.resize(image_bgr, (W, H), interpolation=cv2.INTER_AREA)
+        small_raw = small
         if p.blur_ksize > 1:
             small = cv2.GaussianBlur(small, (p.blur_ksize, p.blur_ksize), 0)
         if self._maps_for != (W, H):
@@ -152,12 +153,18 @@ class ClassicalLaneDetector:
         seed_valid = valid[zi0:zi1, xi0:xi1]
         seed_px = lab[zi0:zi1, xi0:xi1][seed_valid]
         seed_ok = self._update_model(seed_px)
-        if self._mu is None:
+        nn_bev = self._road_probability_bev(small_raw)        # None for the classical detector
+        if self._mu is None and nn_bev is None:
             return self._empty(seed_ok, scale, W0, H0)
 
-        d2 = np.full(valid.shape, np.inf, np.float32)
-        d2[valid] = self._maha(lab[valid], self._mu, self._cov)
-        mask = (d2 < p.maha_threshold).astype(np.uint8)
+        colour = None
+        if self._mu is not None:
+            d2 = np.full(valid.shape, np.inf, np.float32)
+            d2[valid] = self._maha(lab[valid], self._mu, self._cov)
+            colour = (d2 < p.maha_threshold).astype(np.uint8)
+        mask = colour if nn_bev is None else self._fuse_masks(colour, seed_ok, nn_bev)
+        if nn_bev is not None:
+            seed_ok = True       # the colour seed is only a helper when a network is used
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
         kc = int(round(p.close_m / p.cell_m))
         if kc >= 2:
@@ -205,6 +212,13 @@ class ClassicalLaneDetector:
             road_width_m=self._width, seed_ok=seed_ok,
             debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
                    "both_rows": both, "rows_seen": rows_seen})
+
+    # hooks for the neural / hybrid detector (M6, perception/neural.py)
+    def _road_probability_bev(self, small_bgr: np.ndarray) -> np.ndarray | None:
+        return None
+
+    def _fuse_masks(self, colour_mask, seed_ok: bool, nn_bev: np.ndarray) -> np.ndarray:
+        return colour_mask
 
     def _empty(self, seed_ok, scale, W0, H0, conf=0.0, debug=None) -> LaneEstimate:
         z = np.zeros((0, 2))

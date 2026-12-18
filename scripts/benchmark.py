@@ -41,13 +41,15 @@ def main() -> None:
     ap.add_argument("--tuning-n", type=int, default=16)
     ap.add_argument("--heldout-n", type=int, default=50)
     ap.add_argument("--no-tune", action="store_true")
+    ap.add_argument("--learned", default=None,
+                    help="M7: also evaluate a learned controller (models/driving/*.npz); never tuned here")
     ap.add_argument("--video", default=None, help="controller:seed - render one race and exit")
     ap.add_argument("--track-file", default=None,
                     help="evaluate on this Track Studio track (randomised car/latency/colours/start)")
     a = ap.parse_args()
     out = ROOT / "recordings" / "benchmark" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
-    names = a.controllers.split(",")
+    names = [n for n in a.controllers.split(",") if n]
 
     if a.video:
         name, seed = a.video.split(":")
@@ -77,6 +79,11 @@ def main() -> None:
                             "race_s": 30.0, "date": time.strftime("%Y-%m-%d")}}, indent=2))
     else:
         specs = {n: load_spec(n) for n in names}
+    if a.learned:
+        meta = json.loads(Path(a.learned).with_suffix(".json").read_text()) if Path(a.learned).with_suffix(".json").exists() else {}
+        exp = load_spec(meta.get("expert", "mpc"))
+        specs["learned"] = ControllerSpec("learned", dict(exp.params), {"weights": str(Path(a.learned).resolve())})
+        names = [*names, "learned"]
 
     heldout = make_suite("heldout", a.heldout_n, track_file=a.track_file)
     scores, all_results = [], {}

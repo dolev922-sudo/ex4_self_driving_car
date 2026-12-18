@@ -146,9 +146,9 @@ class FpvRenderer:
         self.sky_mask = (~self.ground).astype(np.uint8)
         self._noise = np.empty((height, width, 3), np.float32)
 
-    def render(self, x: float, y: float, yaw: float, yaw_rate: float = 0.0,
-               clean: bool = False) -> np.ndarray:
-        """BGR uint8 frame for the rear-axle pose (x, y, yaw)."""
+    def maps(self, x: float, y: float, yaw: float) -> tuple[np.ndarray, np.ndarray]:
+        """Image pixel -> world-map pixel lookup for the rear-axle pose (x, y, yaw); also used
+        to render label maps with exactly the same geometry (M6 datasets)."""
         c, s = math.cos(yaw), math.sin(yaw)
         cx, cy = x + self.ahead * c, y + self.ahead * s
         # world = cam + z*forward + x*right; forward=(c,s), right=(s,-c)
@@ -156,6 +156,12 @@ class FpvRenderer:
         wy = cy + self.zc * s - self.xc * c
         mx = ((wx - self.world.x0) / self.world.res).astype(np.float32)
         my = ((self.world.y1 - wy) / self.world.res).astype(np.float32)
+        return mx, my
+
+    def render(self, x: float, y: float, yaw: float, yaw_rate: float = 0.0,
+               clean: bool = False) -> np.ndarray:
+        """BGR uint8 frame for the rear-axle pose (x, y, yaw)."""
+        mx, my = self.maps(x, y, yaw)
         img = cv2.remap(self.world.image, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT,
                         borderValue=_bgr(self.world.track.style.floor))
         cv2.copyTo(self.backdrop, self.sky_mask, img)

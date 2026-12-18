@@ -50,15 +50,19 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                 target_laps: int | None = None, controller: PathController | None = None,
                 det_params: DetectorParams | None = None, max_throttle: float = 0.5,
                 video_path: str | Path | None = None, s0: float = 0.0,
-                assumed_video_latency: float | None = None, deadline_ms: float = 50.0) -> EpisodeResult:
+                assumed_video_latency: float | None = None, deadline_ms: float = 50.0,
+                detector=None) -> EpisodeResult:
     """One closed-loop episode.
 
     ``assumed_video_latency`` is what the operator measured/configured (default: the sim's
     true value, i.e. a perfect measurement). The controller's frame-age estimate is
     ``now - t_receive + assumed_video_latency``, exactly what the live system can compute.
+    ``detector``: any lane detector with ``detect``/``reset`` (e.g. the M6 neural one);
+    default is the classical detector.
     """
     det_params = det_params or DetectorParams(work_width=env.cfg.width)
-    det = ClassicalLaneDetector(env.cam, det_params)
+    det = detector if detector is not None else ClassicalLaneDetector(env.cam, det_params)
+    det.reset()
     lat_assumed = env.cfg.video_latency if assumed_video_latency is None else assumed_video_latency
     if controller is None:
         cp = ControllerParams(video_latency_s=lat_assumed)

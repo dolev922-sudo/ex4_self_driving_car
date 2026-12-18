@@ -20,6 +20,9 @@ Requirement IDs refer to `docs/SRS.md`.
 | FR-13 | Guidelines 1,3,4: autonomous ≥1 lap < 60 s, physical | M9 | HIL ladder | race recording | ⬜ |
 | FR-14 | Guideline 1: track may change | M2 colour-agnostic detector, M6, sim colour suite | `test_classical_perception` (5 colour schemes, synthetic) | pytest | 🟨 |
 | FR-19 | Track Studio: procedural / editor / image import | M5 `track_studio/` (spec, feasibility, generator, image_import), `web/studio.py` + `/studio` page, `tracks/class_mat.json` | `test_track_studio` (round-trip, feasibility, generators, import, API) | browser check + class-mat sim race in PROJECT_STATUS M5 | ✅ (import limited, KI-26) |
+| FR-17 | Hybrid AI controller (IL + PPO) | M7 `controllers/learned.py`, `training/driving_env.py`, `training/driving.py`, `benchmark --learned` | `test_driving_ai` | held-out benchmark in PROJECT_STATUS M7 (92 % clean, not deployed) | ✅ (not deployed, KI-32) |
+| FR-18 | Neural segmentation + hybrid perception | M6 `datasets/synth.py`, `training/segmentation.py`, `perception/neural.py` | `test_perception_ai` | sim val IoU 0.974; real-video proxies in PROJECT_STATUS M6 | 🟨 (no real labels yet, sim-to-real gap, KI-29/30) |
+| FR-20 | Data Studio | M6 `datasets/real.py`, `web/annotate.py` + `/annotate` page, `scripts/real_frames.py` | `test_perception_ai` (annotation, API) | browser check (polygon + save) | 🟨 (annotation + eval; no dataset browser yet) |
 | FR-15–24 (other) | Project brief extensions | see `PROJECT_PLAN.md` | — | — | ⬜ |
 | SR-01–08 | Safety | `racelab.safety.supervisor`, `hardware.udp_link` (SR-05) | `tests/test_supervisor.py`, `tests/test_heartbeat_mock_hil.py` | pytest (mock) | 🟨 (mock only; HIL pending) |
 | SR-09 | Physical authorization | `arm(authorized)`, stand_test confirmation gate | `test_supervisor`, `test_scripts_mock` | pytest | 🟨 |

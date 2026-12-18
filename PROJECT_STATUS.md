@@ -8,7 +8,82 @@
 | M3 Simulation | ✅ approved (owner started M4) | 2026-12-16 |
 | M4 Classical driving | ✅ delivered — **awaiting owner approval** (sim target 95 % not met: 94 %) | 2026-12-16 |
 | M5 Track Studio | ✅ delivered — **awaiting owner approval** (class mat traced; image import fails on the class photo, KI-26) | 2026-12-18 |
-| M6–M10 | ⬜ not started | |
+| M6 Perception AI | 🟨 delivered — **awaiting owner approval**; synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
+| M7 Driving AI | ✅ delivered — **awaiting owner approval**; learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
+| M8–M10 | ⬜ not started | |
+
+## M7 summary (2026-12-18, local session)
+
+### Delivered
+- `controllers/learned.py` — learned steering law (2x64 tanh MLP, numpy inference) inside
+  the shared M4 pipeline: same inputs as PID/MPC (perceived path, confidence, own command
+  history), same gates, latency compensation, speed planner and rate limits; outputs
+  steering + speed factor 0.6-1.4 (D-027).
+- `training/driving_env.py` — camera-less `PathEnv` (~600-900 decisions/s/core): path made
+  from the track and corrupted like the detector output (quadratic fit, delivered late,
+  bias/noise/range/dropouts), car/latency randomisation as in the benchmark, curriculum
+  stages easy/full/hard. Training tracks: seeds ≥ 500 000, never the class mat.
+- `training/driving.py` + `scripts/train_driving.py` — expert data (tuned MPC) → BC →
+  DAgger (4 iterations) → PPO (60 iterations, easy→full→hard), parallel rollouts;
+  model registry `models/driving/*.npz` + JSON model card (local).
+- `benchmark.py --learned <npz>` — fair comparison on the rendered held-out suite with real
+  perception in the loop (never tuned on it).
+
+Bug found on the way: the first `PathEnv` handed the controllers the raw centreline
+through hairpins (not a function of z); MPC then failed 14/20 episodes while it was fine in
+the full simulator. The env now mimics the detector (monotone z, max centre step,
+quadratic fit); afterwards all classical controllers behave as in the full simulator.
+
+### Results (SIM ONLY, 2026-12-18)
+| Check | Result |
+|---|---|
+| PathEnv "full" stage, 70 episodes (deterministic) | MPC expert 0 % off-road, 0.264 m/s; BC/DAgger 0 %, 0.263 m/s; **after PPO 0 %, 0.292 m/s** |
+| Held-out benchmark, 50 rendered scenarios (seeds 10000-10049) | PID 94 % clean, 3.64 laps/60 s; MPC 94 %, 3.56; **learned 92 %, 3.92 laps/60 s, best lap 13.24 s, first lap 100 %**; 0 safety violations for all |
+| Class mat, 20 randomised scenarios (unseen track) | MPC 75 % clean; **learned 60 %** (1.05 laps/60 s, best 29.7 s); PID 40 % |
+
+Ranking policy (safety → lane retention → clean races → laps): **PID stays the default**
+(class mat: MPC). The learned controller is faster but leaves the road more often, so it
+is **not deployed**. Training wall time ~15 min (14 CPU workers).
+
+## M6 summary (2026-12-18, local session)
+
+### Delivered
+- `datasets/synth.py` — endless synthetic road-segmentation data from the M3 renderer with
+  pixel-exact labels (same lookup maps, `FpvRenderer.maps`), domain randomisation (tracks
+  incl. Studio families and the scaled class mat, random / printed-mat colours, camera
+  height/FOV/horizon/roll, exposure, noise, blur, JPEG, shadows, glare, verge clutter and
+  road markings, room backdrops; optionally the upper 40 % of the class videos).
+- `training/segmentation.py` + `scripts/train_segmentation.py` — U-Net (1.94 M params,
+  plain PyTorch 2.14.1+cu130), Dice+BCE, AMP on the RTX 4070, model card JSON.
+- `perception/neural.py` — `RoadSegmenter` (CUDA/CPU) and `NeuralLaneDetector`
+  (`neural` / `hybrid`) reusing the M2 geometry and tracking (D-026); torch imported lazily.
+- Annotation workflow: `datasets/real.py` (frame extraction, polygon annotations, masks,
+  clip splits), `/annotate` page (`scripts/real_frames.py annotate`, port 8002; polygon
+  add/subtract, undo, model proposal, draft/done), `real_frames.py eval` (IoU image + BEV,
+  centreline error) and `proxy` (label-free). 59 real frames extracted (1/s, both videos).
+- `sim_run.py --perception classical|neural|hybrid`.
+
+Bugs found on the way: (1) every DataLoader batch was one scene → skewed BatchNorm, val
+IoU erratic 0.60-0.82 (model discarded); fixed with a shuffle buffer. (2) Out of memory
+with a float buffer and 12 workers (fixed: uint8 buffer).
+
+### Results (2026-12-18)
+| Check | Result |
+|---|---|
+| Synthetic validation (512 frames, disjoint seed) | IoU **0.974** (final model, with mat clutter) |
+| Inference | ~12 ms per frame incl. resize on the RTX 4070 (classical 4.4 ms) |
+| Real videos, label-free proxy (712 + 736 frames) | valid estimates: classical 89 % / 89 %, **neural 70 % / 72 %**, hybrid 90 % / 92 %; jumps > 3 cm at 20 cm: 77/71, 130/149, 74/78 |
+| Real frames, visual check (12 frames) | network marks much of the printed verge as road and parts of the dark asphalt as not road → **sim-to-real gap** (KI-29) |
+| Closed loop, sim, 10 random-colour tracks, PID, latency 0.15 | classical 10/10, neural 10/10, hybrid 10/10 clean (test does not separate them) |
+| Real held-out IoU / centreline error (exit criterion) | **not measured** — no owner labels yet (KI-30) |
+
+Conclusion: the pipeline (data, training, detector, annotation, evaluation) works, but a
+network trained on synthetic data only is worse than the classical detector on the real
+mat; the classical detector stays the default. Next: owner annotates ~40 frames of one
+clip (`/annotate`), fine-tune on that clip, evaluate on the other clip.
+
+### Tests
+`tests/test_perception_ai.py` (25) and `tests/test_driving_ai.py` (13). Full suite: **242 passed**.
 
 ## M5 summary (2026-12-18, local session)
 

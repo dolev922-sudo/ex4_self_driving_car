@@ -1,6 +1,6 @@
 # Project Plan — Autonomous Racing Lab (Ex4)
 
-Status: **M5 delivered (awaiting owner approval); M1 stand tests done (2026-12-17); M2 overlays awaiting review; physical laps pending (M9).** Every milestone ends with tests,
+Status: **M6 + M7 delivered (awaiting owner approval; M6 real-frame metric needs owner labels); M1 stand tests done (2026-12-17); M2 overlays awaiting review; physical laps pending (M9).** Every milestone ends with tests,
 documentation updates, a commit and a stop for owner approval.
 
 ## Priority classes

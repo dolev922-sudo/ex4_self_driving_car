@@ -86,6 +86,24 @@ Not present in the repository or uploads (only the assignment PDF was provided):
   runs at ~2× real time (perception-bound); 1000+ FPS only for physics / camera-less env /
   320×180 clean rendering.
 
+- KI-29 The road U-Net is trained on synthetic data only and does **not** transfer to the
+  real class mat: on real frames it marks much of the printed verge as road and parts of
+  the real dark asphalt as not-road (visual check, 12 frames). Network-only lane estimates
+  are valid on 70-72 % of real frames vs 89 % for the classical detector. Fix needs real
+  labels (owner annotation in `/annotate`, then fine-tuning) - M6 follow-up.
+- KI-30 No real-frame ground truth yet: the M6 exit metric (IoU / centreline error on
+  real held-out frames) cannot be computed until frames are annotated with status
+  "done". Only label-free proxies (valid rate, frame-to-frame jitter) were measured.
+- KI-31 `hybrid` mode is close to the classical detector while the colour seed agrees
+  (the colour mask dominates the average); the network only takes over where the colour
+  model fails. Gains on real video are small (+1.3 / +2.9 pp valid rate).
+- KI-32 The learned driving controller is faster than PID/MPC in the held-out benchmark
+  but has more departures (92 % vs 94 % clean); per the ranking policy it is not
+  deployed. Trained in a camera-less env whose perception-error model is an assumption.
+- KI-33 Training throughput: synthetic segmentation data ~25-70 ms/sample (CPU);
+  14 DataLoader workers + a 128-sample shuffle buffer fit in 16 GB RAM, 12 workers with a
+  float buffer did not (Windows error 1455).
+
 ## Open questions for the owner
 
 See `PROJECT_STATUS.md §Questions`.
