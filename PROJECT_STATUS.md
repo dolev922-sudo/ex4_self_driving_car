@@ -3,11 +3,37 @@
 | Milestone | State | Date |
 |---|---|---|
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
-| M1 Hardware comms & latency | 🟨 software + mock HIL delivered; physical stand tests approved but **not yet run** (laptop not on the car Wi-Fi) | 2026-12-16 |
+| M1 Hardware comms & latency | 🟨 stand tests run by the owner 2026-12-17: control link, failsafe and latency measured; steering sweep and throttle dead-zone **need the owner's notes** | 2026-12-17 |
 | M2 Recorded video processing | ✅ delivered — **awaiting owner review of the overlay videos** | 2026-12-16 |
 | M3 Simulation | ✅ approved (owner started M4) | 2026-12-16 |
 | M4 Classical driving | ✅ delivered — **awaiting owner approval** (sim target 95 % not met: 94 %) | 2026-12-16 |
 | M5–M10 | ⬜ not started | |
+
+## M1 physical stand tests (run by the owner, offline, 2026-12-17)
+
+Logs: `recordings/stand_tests/20261217_*.json`, `recordings/latency/*_20261217_*.json` (local).
+
+| Test | Result | Status |
+|---|---|---|
+| `diff` | A instructor baseline ✔, B without RTSP ✔, D 50 Hz ✔ → a continuous stream works, RTSP not needed for control, route source 172.16.11.2. C (5 drive packets = 0.25 s, then stop): answered ✘ but the owner says a brief twitch may have been missed → **inconclusive** | A/B/D VERIFIED-USER; C UNKNOWN |
+| `failsafe` | wheels stopped ≈ 1.1 s after transmission stopped (single trial, by eye) | VERIFIED-USER |
+| video FPS (PyAV) | 25.0 FPS, interval σ 15.6 ms, max 82 ms, open 3.3 s | VERIFIED |
+| glass-to-glass (PyAV), 3 runs | median ≈ 146 ms, p95 ≈ 177 ms (69 plausible samples; per-run medians 147.5 / 144.5 / 148.4) — far below the ~1 s seen with the instructor code (KI-2). Second-session artefacts of ~3.3 s traced to auto-exposure + matcher bug, fixed (KI-25) | VERIFIED |
+| `steer-sweep` (re-run, structured prompts) | wheels react between raw ≈ 60 and ≈ 204, saturated at ≤ 56 and ≥ 208; 64–96 "straight-ish", 112+ "right"; the step 128 → 136 did not move (owner confirmed — coarse/flat servo step, so the raw→angle curve is not strictly monotone per 8 counts) → left travel ≈ 40 counts vs right ≈ 104 (H-STEER-1 consistent). First run (accidental "v") discarded | VERIFIED-USER (±8 counts; centre and angles still PROVISIONAL) |
+| `throttle-steps` (re-run) | 129 still, **130 spins** (wheels unloaded) | VERIFIED-USER |
+
+`stand_test.py` prompts are now structured (steer: moved y/n + l/s/r; throttle: spinning
+y/n); answers are validated and stored as fields in the JSON log (compact `yl` accepted).
+
+Calibration profile updated: steering end points 64 / 200 (was the instructor clamp
+64 / 192), centre 100 unchanged (PROVISIONAL); stand throttle threshold 130 recorded. With
+the current throttle map (0 → 128, 1 → 138) normalized throttle < 0.2 does not move the
+wheels; the controllers' nominal dead-zone (0.08) stays an ASSUMPTION until a floor test
+measures the loaded threshold (KI-22).
+
+Consequences: controller/live default latency estimate changed 0.10 → 0.15 s (measured);
+0.15 s lies inside the benchmark range (0.08–0.30 s). With a 1.1 s firmware failsafe a
+Wi-Fi drop lets the car coast ~0.3 m at 0.3 m/s → first physical laps stay slow.
 
 ## M4 summary (2026-12-16, local session)
 

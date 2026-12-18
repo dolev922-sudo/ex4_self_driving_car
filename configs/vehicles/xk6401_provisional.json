@@ -2,18 +2,41 @@
   "schema_version": 1,
   "name": "xk6401_provisional",
   "status": "PROVISIONAL",
-  "notes": "Observations only (HARDWARE_FACTS §5): raw ~100 looks straight, 128 steers right. Left/right end points are the instructor's software clamp (64/192), NOT measured mechanical limits. Throttle: 0x80 stop, 138 drives forward (VERIFIED-USER); dead-zone unknown. Replace after the M1 stand sweep.",
+  "notes": "Stand sweep 2026-12-17 (wheels off ground, owner's eyes, 8-count steps): steering reacts between raw ~60 and ~204; at raw <=56 and >=208 the wheels did not move further (mechanical/firmware saturation). End points 64 / 200 are the last swept values that still moved (VERIFIED-USER, +-8 counts). Centre ~100 is still PROVISIONAL (sweep labelled 64-96 'straight-ish', 112+ 'right'; 104 ambiguous). Throttle: 0x80 stop; first spin at raw 130 on the stand, 129 still (VERIFIED-USER, unloaded - on the floor the threshold may be higher). Steering angles in degrees are still unmeasured.",
   "source": {
-    "steering_center": "PROVISIONAL owner observation",
-    "steering_limits": "instructor clamp 0x40..0xC0 (VERIFIED-CODE software clamp)",
-    "throttle": "instructor forward 0x8A (VERIFIED-CODE), owner saw it drive (VERIFIED-USER)"
+    "steering_center": "PROVISIONAL owner observation (sweep 2026-12-17 consistent)",
+    "steering_limits": "stand sweep 2026-12-17: last moving values 64 (left) / 200 (right), VERIFIED-USER +-8",
+    "throttle": "stand 2026-12-17: 129 still, 130 spins (VERIFIED-USER, unloaded); 138 drives (VERIFIED-USER)"
   },
   "steering": {
-    "points": [[-1.0, 64], [0.0, 100], [1.0, 192]],
+    "points": [
+      [
+        -1.0,
+        64
+      ],
+      [
+        0.0,
+        100
+      ],
+      [
+        1.0,
+        200
+      ]
+    ],
     "dead_band": 0.0
   },
   "throttle": {
     "stop_raw": 128,
-    "points": [[0.0, 128], [1.0, 138]]
+    "points": [
+      [
+        0.0,
+        128
+      ],
+      [
+        1.0,
+        138
+      ]
+    ],
+    "stand_threshold_raw": 130
   }
 }

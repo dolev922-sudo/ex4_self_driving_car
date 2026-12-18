@@ -195,6 +195,25 @@ def cmd_diff(s: Session) -> dict:
     return {"results": results}
 
 
+STEER_PROMPT = ("  steer={steer:3d}  Did the front wheels MOVE when this value was sent?\n"
+                "     y = moved, n = did not move  (+ optional where they point now: l / s / r)\n"
+                "     e.g. 'y l', 'n', 'y s';  q = quit  > ")
+THROTTLE_PROMPT = ("  throttle={thr:3d}  Are the wheels SPINNING now?\n"
+                   "     y = spinning, n = still;  q = quit  > ")
+
+
+def _parse_answer(text: str, kind: str) -> dict:
+    """Structured observation: {'moved'|'spinning': bool|None, 'points': 'l'|'s'|'r'|None}."""
+    parts = text.lower().split()
+    yn = {"y": True, "n": False}.get(parts[0][:1]) if parts else None
+    out = {"moved" if kind == "steer" else "spinning": yn}
+    if kind == "steer":
+        # accept 'y l' and 'yl' (owner typed the compact form in the 2026-12-17 run)
+        rest = "".join(parts)[1:]
+        out["points"] = next((c for c in rest if c in "lsr"), None)
+    return out
+
+
 def _stepper(s: Session, steps: list[proto.RawControl], label: str) -> dict:
     slot: LatestValue[ApprovedCommand] = LatestValue()
     enc = RawOverrideEncoder(s.profile)
@@ -211,9 +230,20 @@ def _stepper(s: Session, steps: list[proto.RawControl], label: str) -> dict:
                 time.sleep(s.a.hold)
                 note = ""
             else:
-                note = input(f"  steer={raw.steering:3d} thr={raw.throttle:3d}  note (Enter=next, q=quit): ").strip()
-            rows.append({"steer_raw": raw.steering, "throttle_raw": raw.throttle,
-                         "t": round(now() - s.t0, 4), "note": note})
+                kind = "steer" if label == "steer_step" else "throttle"
+                prompt = (STEER_PROMPT.format(steer=raw.steering) if kind == "steer"
+                          else THROTTLE_PROMPT.format(thr=raw.throttle))
+                while True:
+                    note = input(prompt).strip()
+                    if note.lower() == "q" or (note and note.lower()[0] in "yn"):
+                        break
+                    print("     please answer y or n (or q)")
+            row = {"steer_raw": raw.steering, "throttle_raw": raw.throttle,
+                   "t": round(now() - s.t0, 4), "note": note}
+            if note and note.lower() != "q":
+                row.update(_parse_answer(note, "steer" if label == "steer_step" else "throttle"))
+            rows.append(row)
+            s.log("observation", **row)
             if note.lower() == "q":
                 break
     finally:

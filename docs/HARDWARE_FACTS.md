@@ -57,6 +57,8 @@ plausibility check only, not a measurement.
 | Track recordings (owner): 1920×1080 H.264, avg 25 FPS, VFR (Δt σ ≈ 16.6 ms, 5–122 ms) | | VERIFIED-CODE (decoded 2026-12-16) |
 | Intrinsics, distortion, pitch/roll/yaw | — | UNKNOWN |
 | Camera-to-display latency ≈ 1.06 s with instructor code | | PROVISIONAL (stopwatch) |
+| Live RTSP stream (PyAV backend): 25.0 FPS, frame interval mean 40.0 ms, σ 15.6 ms, max 82 ms; stream open 3.3 s | | VERIFIED (measured 2026-12-17, `latency_g2g.py fps`, 420 frames) |
+| Glass-to-glass latency (PyAV, our pipeline): median **≈ 146 ms**, p95 ≈ 177 ms, range 106–189 ms over 3 runs (26 + 26 + 17 plausible samples; per-run medians 147.5 / 144.5 / 148.4 ms). Samples of 1.1–3.8 s were measurement artefacts: camera auto-exposure drifted a steady patch across the threshold and the matcher paired it with the previous toggle (fixed 2026-12-18, KI-25). Includes ~1 monitor refresh of display bias | | VERIFIED (measured 2026-12-17, `latency_g2g.py g2g`, 3 runs); OpenCV backend not yet measured |
 
 Implication: CSV "at original frame rate" must use **per-frame timestamps (PTS)**, not
 `frame_index / 25`, because recordings are variable-frame-rate.
@@ -78,14 +80,24 @@ Implication: CSV "at original frame rate" must use **per-frame timestamps (PTS)*
 | Heartbeat | ~20 Hz, but sent **inside the video loop** → it stalls whenever `cap.read()`/`imshow` stalls | VERIFIED-CODE (design flaw we will fix) |
 | Initialisation | none; RTSP stream is opened **before** the first UDP packet | VERIFIED-CODE |
 | Shutdown | 10× (center, stop) at 50 ms | VERIFIED-CODE |
-| Firmware failsafe on packet loss | — | UNKNOWN (must test on a stand) |
+| Firmware failsafe on packet loss | wheels stopped ≈ 1.1 s after transmission stopped (throttle 138) | VERIFIED-USER (stand test 2026-12-17, owner's estimate by eye, single trial) |
+| Continuous stream works | 20 Hz and 50 Hz heartbeats at (128, 138) moved the wheels with and without an RTSP session | VERIFIED-USER (stand `diff` 2026-12-17) |
+| 5-packet burst (0.25 s) | answered "no reaction", but a brief twitch may have been missed | UNKNOWN (inconclusive) |
+| Steering response range | wheels react between raw ≈ 60 and ≈ 204; raw ≤ 56 and ≥ 208 gave no further movement (saturation) | VERIFIED-USER (stand sweep 2026-12-17, step 8, so ±8 counts) |
 
 Worked checksum examples (computed this session): steer 100/thr 128 → 0x64;
 steer 100/thr 138 → 0x6E; steer 128/thr 138 → 0x8A.
 
 ### 4.1 Why the owner's separate UDP test may have failed — hypotheses to test in M1
 
-Ranked by our estimate of likelihood; none is verified.
+**Result (stand `diff`, 2026-12-17):** a continuous heartbeat works (cases A, B, D
+reacted). The short-burst case C is inconclusive (a brief twitch may have been missed),
+so hypothesis 1 is likely but not proven; it does not matter for our design, which always
+streams. Hypothesis 2 rejected —
+control works without RTSP (case B). Hypotheses 3–4 not needed: the default route used
+the car-subnet address 172.16.11.2 and the instructor packet format works.
+
+Ranked by our estimate of likelihood (before the test):
 
 1. **No continuous stream** — single/short bursts instead of a steady ≥20 Hz heartbeat; firmware may require several consecutive valid frames or time out quickly.
 2. **No active RTSP session** — the instructor app always opens RTSP first; some WiFi-camera firmwares enable the control channel only while a video client is connected.
@@ -105,6 +117,7 @@ M1 will include a *differential* test utility that replays the instructor packet
 | Response is asymmetric | VERIFIED-USER (qualitative) |
 | Several distinct proportional positions | PROVISIONAL |
 | External video: ≈ −8° … +25° change vs. initial position | PROVISIONAL — not limits, not a curve |
+| Stand sweep 2026-12-17 (raw 0…216, step 8): 0 → full left; 8–56 no further movement; 64–96 moved, labelled "straight-ish"; 104 ambiguous (typo); 112–200 moved, "right", except 128 → 136, which did **not** move (owner confirmed 2026-12-18: a flat step / coarse servo resolution, not a missed observation); 208 no further movement | VERIFIED-USER (by eye; angles not measured) |
 
 Hypothesis H-STEER-1 (to test, not to hard-code): with center ≈100 and the
 instructor clamp 64–192, available raw travel is 36 units left vs 92 right
@@ -114,6 +127,12 @@ than an intrinsically asymmetric mechanism. If true, the left lock may be reache
 only below raw 64 (outside the instructor clamp). Possible cause: a trim value
 stored by the phone app or the transmitter. The calibration sweep in M1/M9 will
 cover raw 0–255 on a stand.
+
+Result (stand sweep 2026-12-17): travel is ≈ 40 counts left of 100 (lock ≈ 60) vs
+≈ 104 right (lock ≈ 204); ratio ≈ 0.38, close to the angle ratio 0.32 → **consistent
+with H-STEER-1** (linear servo, offset neutral). The left lock sits at the instructor
+clamp (≈ 60), not far below it. Profile end points updated to 64 / 200. Angles in
+degrees and the exact centre are still to be measured (M9).
 
 Design consequence: steering mapping = monotone piecewise-curve
 `normalized ∈ [-1,1] → raw byte` with separate left/right branches, a dead-band and
@@ -127,5 +146,6 @@ saturation, stored in a versioned calibration profile.
 | Battery 3.7 V 100 mAh 20C, ≈15 min runtime | MANUFACTURER |
 | Gyroscope | MANUFACTURER claim; **not accessible** over known protocol | ASSUMPTION |
 | Telemetry (battery, speed, encoders) | none known | ASSUMPTION: unavailable |
-| Throttle→speed curve, dead-zone, latency, braking | — | UNKNOWN |
+| Throttle start of motion (stand, wheels unloaded) | raw 129 still, **130 spins** | VERIFIED-USER (2026-12-17, single trial; loaded threshold on the floor UNKNOWN) |
+| Throttle→speed curve, latency, braking | — | UNKNOWN |
 | Wi-Fi 2.4 GHz, one client | MANUFACTURER |

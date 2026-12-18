@@ -48,3 +48,23 @@ def test_roi_brightness():
     img[40:60, 40:60] = 255
     assert roi_brightness(img, (40, 40, 20, 20)) == 255
     assert roi_brightness(img) == 255 * 400 / 10000
+
+
+def test_auto_exposure_drift_is_not_paired_with_an_old_toggle():
+    """Owner run 2026-12-17: every other sample was ~3.3 s. A steady white patch that the
+    camera's auto-exposure darkens below the threshold must not be matched to the
+    previous black toggle (that reports latency + one toggle period)."""
+    m = LatencyMatcher(calibrate_frames=5)
+    for k in range(5):  # calibrate on a real pattern
+        m.on_frame(k * 0.05, 20.0 if k % 2 else 230.0)
+    m._state = False
+    m.on_toggle(1.0, is_white=False)     # black (already black on camera)
+    m.on_toggle(3.0, is_white=True)      # white
+    assert abs(m.on_frame(3.15, 230.0) - 0.15) < 1e-9   # genuine: 150 ms
+    assert m.on_frame(4.0, 20.0) is None  # exposure drift, no new toggle -> rejected
+    assert m.unmatched == 1
+    assert m.on_frame(4.2, 230.0) is None  # drifts back: still no fresh white toggle
+    m.on_toggle(5.5, is_white=False)
+    m.on_frame(5.6, 230.0)
+    assert abs(m.on_frame(5.65, 20.0) - 0.15) < 1e-9    # next genuine transition
+    assert m.samples == [0.15, 0.15] or all(abs(s - 0.15) < 1e-9 for s in m.samples)

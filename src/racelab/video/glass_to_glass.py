@@ -42,6 +42,7 @@ class LatencyMatcher:
     _hi: float | None = None
     _state: bool | None = None        # current detected polarity (True = white)
     unmatched: int = 0
+    _last_matched_t: float = float("-inf")  # each toggle may be matched at most once
 
     def on_toggle(self, t: float, is_white: bool) -> None:
         self.toggles.append((t, is_white))
@@ -71,11 +72,17 @@ class LatencyMatcher:
         if new_state == self._state:
             return None
         self._state = new_state
-        # most recent toggle with matching polarity that happened before this frame
+        # Most recent toggle with matching polarity that happened before this frame and
+        # has not been matched yet. A transition with no fresh toggle (e.g. the camera's
+        # auto-exposure drifting a steady patch across the threshold) is spurious: pairing
+        # it with an older toggle would report latency + one toggle period (~3 s).
         for t_tog, white in reversed(self.toggles):
+            if t_tog <= self._last_matched_t:
+                break
             if t_tog <= t_receive and white == new_state:
                 lat = t_receive - t_tog
                 if lat <= self.max_latency_s:
+                    self._last_matched_t = t_tog
                     self.samples.append(lat)
                     return lat
                 break

@@ -56,6 +56,13 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-19 Sim realism gaps: flat world, plain backdrop (no people/furniture/glare), no
   junctions or overlapping roads, kinematic (no slip) vehicle; vehicle/latency parameters
   are ASSUMPTION. Sim results do not predict physical performance until calibrated (M9).
+- KI-24 Firmware failsafe ≈ 1.1 s (owner estimate): on a Wi-Fi drop the car keeps its last
+  command for ~1 s; our heartbeat cannot help if the link itself is lost. Keep speeds low.
+- KI-25 (FIXED 2026-12-18) g2g runs reported 1.1–3.8 s samples (up to every other sample in
+  run 3): camera auto-exposure drifted a steady patch across the threshold and the matcher
+  paired that spurious transition with the previous toggle. `LatencyMatcher` now matches each
+  toggle at most once; spurious transitions count as `unmatched`. Old JSON summaries
+  (median/p95) of 2026-12-17 include the artefacts; the documented values exclude them.
 - KI-21 M4 held-out benchmark: best 94.0 % clean races (target 95 %). Remaining failures
   are perception dropouts on random-colour mats (see KI-18); fix belongs to M6.
 - KI-22 Controller nominal model (steer full-scale 25°, dead-zone 0.08, motor lag) is

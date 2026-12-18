@@ -31,7 +31,7 @@ MANUAL_TIMEOUT_S = 0.3   # a joystick value older than this counts as "released"
 class SessionConfig:
     max_throttle: float = 0.3          # car default (SafetyLimits); sim may raise it
     max_frame_age_s: float = 0.5
-    video_latency_estimate_s: float = 0.10   # ASSUMPTION until measured (M1 g2g)
+    video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
 

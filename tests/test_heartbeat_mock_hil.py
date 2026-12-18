@@ -62,7 +62,7 @@ def test_supervised_command_reaches_car_then_estop_stops(car):
                          stale_timeout_s=0.5):
         sup.arm(True)
         sup.process(Command(1.0, 1.0))
-        assert wait_until(lambda: car.state() == (192, 138))
+        assert wait_until(lambda: car.state() == (200, 138))
         sup.estop("test")
         assert wait_until(lambda: car.state() == STOP)
 

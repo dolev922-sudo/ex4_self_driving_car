@@ -58,7 +58,7 @@ class NominalModel:
 @dataclass
 class ControllerParams:
     model: NominalModel = field(default_factory=NominalModel)
-    video_latency_s: float = 0.10        # ASSUMPTION until the M1 g2g measurement
+    video_latency_s: float = 0.15        # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     actuator_latency_s: float = 0.03     # ASSUMPTION
     compensate_latency: bool = True
     min_confidence: float = 0.25

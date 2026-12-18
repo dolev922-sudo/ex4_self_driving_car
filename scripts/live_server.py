@@ -44,7 +44,7 @@ def main() -> None:
     ap.add_argument("--i-confirm-safe-environment", action="store_true")
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--oval", action="store_true")
-    ap.add_argument("--latency", type=float, default=0.10, help="sim video latency / car latency estimate (s)")
+    ap.add_argument("--latency", type=float, default=0.15, help="sim video latency / car latency estimate (s)")
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
     ap.add_argument("--max-throttle", type=float, default=None)
