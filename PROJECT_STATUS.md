@@ -8,15 +8,18 @@
 | M3 Simulation | ✅ approved (owner started M4) | 2026-12-16 |
 | M4 Classical driving | ✅ delivered — **awaiting owner approval** (sim target 95 % not met: 94 %) | 2026-12-16 |
 | M5 Track Studio | ✅ delivered — **awaiting owner approval** (class mat traced; image import fails on the class photo, KI-26) | 2026-12-18 |
-| M6 Perception AI | 🟨 delivered — **awaiting owner approval**; synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
-| M7 Driving AI | ✅ delivered — **awaiting owner approval**; learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
+| M6 Perception AI | 🧊 frozen by owner (D-030); delivered, synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
+| M7 Driving AI | 🧊 frozen by owner (D-030); delivered, learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
 | M8 Web application | ✅ delivered — **awaiting owner approval**; Playwright smoke tests pass on desktop + phone (sim); not yet tried on a real phone or with the real car | 2026-12-18 |
-| M9–M10 | ⬜ not started | |
+| M9–M10 | ⬜ not started — **next focus: physical laps on the mat with classical perception + PID/MPC** | |
 
 ## M8 summary (2026-12-18, local session)
 
 M1–M7 were merged into `main` (PR #3, merge commit `6b143ce`) at the owner's request
-before M8 was committed.
+before M8 was committed; M8 followed in merge commit `7b2301f` (2026-12-18).
+
+Owner decision 2026-12-18 (D-030): AI work (M6/M7) is frozen; the next focus is M9,
+physical laps on the mat with classical perception + PID/MPC.
 
 ### Delivered
 - **One app, four pages with shared navigation:** Live (`/`), Dashboard (`/dashboard`),

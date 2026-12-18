@@ -220,3 +220,15 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   MP4). The control loop only does a non-blocking put into a bounded queue (D-005);
   dropped frames are counted in `meta.json`. Tests redirect the folder to a temp dir.
 
+## D-030 · 2026-12-18 · Accepted (owner) — AI work frozen; focus on physical laps (M9)
+- The assignment does not require AI driving: the pass criterion is one autonomous lap of
+  the given track in < 60 s, and To-Do 7 asks to *define* a training mechanism and
+  benchmark, which M4 tuning + the M6/M7 pipelines already cover.
+- Measured so far, the AI parts do not beat the classical stack: neural-only perception
+  70-72 % valid estimates on the real videos vs ~89 % classical (hybrid 90-92 %); learned
+  controller 92 % vs 94 % clean on held-out sim tracks and 60 % vs MPC 75 % on the class mat.
+- Decision: no further AI development. M6/M7 code, models and docs stay as an optional,
+  "experimental" path; classical perception + PID/MPC remain the demo defaults (KISS).
+- Optional, cheap: the ~40 owner-labelled real frames (KI-30) may still be used to settle
+  the M6 real-frame metric. AI work is reopened only if the classical stack fails on the
+  real car in M9.
