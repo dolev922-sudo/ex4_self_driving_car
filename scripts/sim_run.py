@@ -77,6 +77,9 @@ def bench(cam: CameraModel) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--track", choices=["oval", "proc"], default="proc")
+    ap.add_argument("--track-file", default=None, help="Track Studio JSON; overrides --track/--seeds")
+    ap.add_argument("--controller", default=None,
+                    help="pure_pursuit|pid|mpc with tuned gains from configs/controllers/ (default: untuned PP)")
     ap.add_argument("--seeds", default="0")
     ap.add_argument("--laps", type=int, default=2)
     ap.add_argument("--time", type=float, default=60.0)
@@ -100,13 +103,28 @@ def main() -> None:
     if a.latency is not None:
         cfg.video_latency = a.latency
     results = []
-    for seed in parse_seeds(a.seeds):
+    for seed in ([0] if a.track_file else parse_seeds(a.seeds)):
         rng = np.random.default_rng(1000 + seed)
         style = TrackStyle.random(rng) if a.random_style else TrackStyle()
-        tr = oval(style=style) if a.track == "oval" else generate(seed, style=style)
+        if a.track_file:
+            from racelab.track_studio.spec import TrackSpec
+            spec = TrackSpec.load(a.track_file)
+            if a.random_style:
+                spec.style = style
+            tr = spec.to_track()
+        else:
+            tr = oval(style=style) if a.track == "oval" else generate(seed, style=style)
+        ctrl = None
+        if a.controller:
+            from racelab.benchmark.run import ControllerSpec
+            d = json.loads((ROOT / "configs" / "controllers" / f"{a.controller}.json").read_text())
+            lat = cfg.video_latency
+            ctrl = ControllerSpec(a.controller, d.get("params", {}), d.get("gains", {})).build(
+                lat, cam.camera_ahead_of_rear_axle_m)
         env = SimEnv(tr, cam, config=cfg, seed=seed,
                      artifacts=CameraArtifacts.off() if a.no_artifacts else None)
-        r = run_episode(env, max_time=a.time, target_laps=a.laps, max_throttle=a.max_throttle,
+        r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl,
+                        max_throttle=1.0 if ctrl is not None else a.max_throttle,
                         video_path=out_dir / f"{tr.name}.mp4" if a.video else None)
         d = asdict(r)
         d["seed"] = seed

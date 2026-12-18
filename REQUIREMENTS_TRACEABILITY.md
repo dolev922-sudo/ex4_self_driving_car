@@ -19,7 +19,8 @@ Requirement IDs refer to `docs/SRS.md`.
 | FR-12 | Requirement 2: smartphone web app (KISS) | M4 minimal Live page (`web/`, responsive), M8 full | `test_web_api_and_websocket`; Playwright in M8 | browser check (sim) in PROJECT_STATUS M4 | 🟨 |
 | FR-13 | Guidelines 1,3,4: autonomous ≥1 lap < 60 s, physical | M9 | HIL ladder | race recording | ⬜ |
 | FR-14 | Guideline 1: track may change | M2 colour-agnostic detector, M6, sim colour suite | `test_classical_perception` (5 colour schemes, synthetic) | pytest | 🟨 |
-| FR-15–24 | Project brief extensions | see `PROJECT_PLAN.md` | — | — | ⬜ |
+| FR-19 | Track Studio: procedural / editor / image import | M5 `track_studio/` (spec, feasibility, generator, image_import), `web/studio.py` + `/studio` page, `tracks/class_mat.json` | `test_track_studio` (round-trip, feasibility, generators, import, API) | browser check + class-mat sim race in PROJECT_STATUS M5 | ✅ (import limited, KI-26) |
+| FR-15–24 (other) | Project brief extensions | see `PROJECT_PLAN.md` | — | — | ⬜ |
 | SR-01–08 | Safety | `racelab.safety.supervisor`, `hardware.udp_link` (SR-05) | `tests/test_supervisor.py`, `tests/test_heartbeat_mock_hil.py` | pytest (mock) | 🟨 (mock only; HIL pending) |
 | SR-09 | Physical authorization | `arm(authorized)`, stand_test confirmation gate | `test_supervisor`, `test_scripts_mock` | pytest | 🟨 |
 | SR-10 | Firmware failsafe documented | `stand_test.py failsafe` | mock dry run | — | ⬜ (needs owner stand test) |

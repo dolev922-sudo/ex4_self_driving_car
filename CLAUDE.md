@@ -48,4 +48,7 @@ docs, commits, UI in English.
 - `python scripts/sim_run.py --track proc --seeds 0-9 [--random-style] [--latency 0.2] [--video]` — M3 headless closed-loop batches; `--bench` for FPS.
 - `python scripts/sim_drive.py` — M3 interactive simulator (P = autopilot).
 - `python scripts/benchmark.py [--no-tune] [--heldout-n 50]` — M4 tune + held-out benchmark (configs/controllers/*.json).
-- `python scripts/live_server.py --sim` → http://127.0.0.1:8000 — M4 Live page (sim). Real car: `--car --i-confirm-safe-environment` only with owner approval.
+- `python scripts/track_studio.py` → http://127.0.0.1:8001/studio — M5 Track Studio (generate/edit/import/check).
+- `python scripts/sim_run.py --track-file tracks/class_mat.json --controller pid` — race a studio track (class mat).
+- `python scripts/make_class_mat_track.py [--road-width M]` — rebuild the class-mat track from the traced photo.
+- `python scripts/live_server.py --sim [--track-file F]` → http://127.0.0.1:8000 — M4 Live page (sim). Real car: `--car --i-confirm-safe-environment` only with owner approval.

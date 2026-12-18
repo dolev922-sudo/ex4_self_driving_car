@@ -3,6 +3,7 @@
     python scripts/benchmark.py --tune-budget 24 --tuning-n 16 --heldout-n 50
     python scripts/benchmark.py --no-tune --heldout-n 50          # use configs/controllers/*.json
     python scripts/benchmark.py --video pure_pursuit:10003        # render one held-out race to MP4
+    python scripts/benchmark.py --no-tune --track-file tracks/class_mat.json --heldout-n 20
 
 Outputs: recordings/benchmark/<timestamp>/ (per-race JSON, tuning history, report.md);
 tuned configurations: configs/controllers/<name>.json (small, committed).
@@ -41,6 +42,8 @@ def main() -> None:
     ap.add_argument("--heldout-n", type=int, default=50)
     ap.add_argument("--no-tune", action="store_true")
     ap.add_argument("--video", default=None, help="controller:seed - render one race and exit")
+    ap.add_argument("--track-file", default=None,
+                    help="evaluate on this Track Studio track (randomised car/latency/colours/start)")
     a = ap.parse_args()
     out = ROOT / "recordings" / "benchmark" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
@@ -75,7 +78,7 @@ def main() -> None:
     else:
         specs = {n: load_spec(n) for n in names}
 
-    heldout = make_suite("heldout", a.heldout_n)
+    heldout = make_suite("heldout", a.heldout_n, track_file=a.track_file)
     scores, all_results = [], {}
     for name in names:
         t = time.time()

@@ -44,6 +44,7 @@ def main() -> None:
     ap.add_argument("--i-confirm-safe-environment", action="store_true")
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--oval", action="store_true")
+    ap.add_argument("--track-file", default=None, help="Track Studio JSON (e.g. tracks/class_mat.json)")
     ap.add_argument("--latency", type=float, default=0.15, help="sim video latency / car latency estimate (s)")
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
@@ -64,7 +65,7 @@ def main() -> None:
                             video_latency_estimate_s=a.latency)
         session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller, controller_specs=load_specs())
     else:
-        plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval)
+        plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
                             video_latency_estimate_s=a.latency)
         session = LiveSession(plant, cfg, controller=a.controller, controller_specs=load_specs())

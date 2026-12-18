@@ -3,11 +3,64 @@
 | Milestone | State | Date |
 |---|---|---|
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
-| M1 Hardware comms & latency | 🟨 stand tests run by the owner 2026-12-17: control link, failsafe and latency measured; steering sweep and throttle dead-zone **need the owner's notes** | 2026-12-17 |
+| M1 Hardware comms & latency | ✅ stand tests done by the owner 2026-12-17 (link, failsafe, latency, steering range, throttle threshold) | 2026-12-17 |
 | M2 Recorded video processing | ✅ delivered — **awaiting owner review of the overlay videos** | 2026-12-16 |
 | M3 Simulation | ✅ approved (owner started M4) | 2026-12-16 |
 | M4 Classical driving | ✅ delivered — **awaiting owner approval** (sim target 95 % not met: 94 %) | 2026-12-16 |
-| M5–M10 | ⬜ not started | |
+| M5 Track Studio | ✅ delivered — **awaiting owner approval** (class mat traced; image import fails on the class photo, KI-26) | 2026-12-18 |
+| M6–M10 | ⬜ not started | |
+
+## M5 summary (2026-12-18, local session)
+
+### Delivered
+- `track_studio/spec.py` — `TrackSpec`: closed centripetal Catmull-Rom through control
+  points, width, style, provenance; JSON schema v2 (superset of the sim's v1 file, so
+  `Track.load` reads it); reverse / set start / recentre (D-022).
+- `track_studio/feasibility.py` — checks from `VehicleParams` (no hard-coded limits):
+  per-side turn radius, road overlap, neighbour clearance, width, mat size, length,
+  curvature rate vs servo slew, start straight; each with value, limit and location.
+- `track_studio/generator.py` — families `fourier`, `blob`, `fillet` (straights + arcs),
+  difficulty 0–1, direction, random colours; rejection until feasible for a given car.
+- `track_studio/image_import.py` — top-down image → spec (colour-agnostic constant-width
+  ring, line merging, scale from m/px or road width) (D-023).
+- Web: `/studio` editor (drag / add / delete points, undo, zoom/pan, generate, import,
+  what-if car limits, feasibility list with locations, FPV preview from the sim renderer,
+  save / open / delete / download). Standalone `scripts/track_studio.py` (port 8001) and
+  inside the Live server. `--track-file` for `sim_run.py`, `live_server.py`, `benchmark.py`.
+- **Class mat** (owner request): traced from the top-down photo in the assignment PDF →
+  `tracks/class_mat.json` (`scripts/make_class_mat_track.py`, D-024). Automatic import
+  fails on that photo (road = mat-border colour, KI-26), so it was traced by hand as
+  straights + arcs and checked by overlay. Scale PROVISIONAL (road 0.27 m = 48 px).
+
+### Results (SIM ONLY, measured 2026-12-18)
+| Check | Result |
+|---|---|
+| Image import on rendered mats (5 colour schemes, 4 mm/px) | centreline mean error ≤ 3.4 mm, max ≤ 9.6 mm; width within ±13 % |
+| Generator (3 families × 3 difficulties) | all feasible, deterministic; fillet/fourier ≤ 20 attempts, blob mean ~7 |
+| Class mat geometry | length 8.90 m; tightest turns R ≈ 0.10 m (left) / 0.126 m (right); parallel roads 0.29 m apart |
+| Class mat, nominal sim car, latency 0.15 s | PID 2 clean laps 26.9 / 26.8 s; MPC 28.3 / 27.9 s; Pure Pursuit departs in lap 1 |
+| Class mat, 20 randomised scenarios (car ±, latency 0.08–0.30 s, colours, start) | MPC 75 % clean (best lap ~31.8 s), PID 40 %, PP 0 %; 0 safety violations |
+
+The class mat is much harder than the procedural suite (tight U-turns, neighbouring
+roads). Part of the randomised failures are geometric: a car with 20° steering has
+R_min 0.114 m > the mat's 0.10 m turns. Controllers were tuned on procedural tracks only;
+tuning for the class mat is M9 work. Real steering angles and the real road width decide
+feasibility (KI-27).
+
+### Tests
+`tests/test_track_studio.py` (41): spline, save/load round-trip, v1 compatibility,
+invalid specs, reverse/start, per-side radius with an 8° left lock, overlap, width, mat
+size, generators (all families/difficulties, deterministic, direction, car limits,
+failure), image import (rendered mats, drawing, seed pixel, scale sources, rejection),
+class-mat file, web API (generate/build/save/overwrite/list/load/delete, bad input, path
+names, size limits, import, FPV), Studio inside the Live app. Full suite: **204 passed**.
+Browser check (Track Studio): class mat opens, generate, drag a point (length 4.27 → 4.54 m),
+Ctrl+Z restores, feasibility list and FPV preview render; no console errors after the fix
+below.
+
+Bug found and fixed in the browser check: feasibility values were numpy scalars →
+FastAPI returned 500. `Check` now stores plain Python types (covered by
+`test_report_is_json_safe` and the API tests).
 
 ## M1 physical stand tests (run by the owner, offline, 2026-12-17)
 

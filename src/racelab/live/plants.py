@@ -26,8 +26,9 @@ class SimPlant:
     kind = "sim"
 
     def __init__(self, seed: int = 3, random_style: bool = False, video_latency: float = 0.10,
-                 oval_track: bool = False) -> None:
+                 oval_track: bool = False, track_file: str | Path | None = None) -> None:
         self.seed, self.random_style, self.video_latency, self.oval_track = seed, random_style, video_latency, oval_track
+        self.track_file = None if track_file is None else Path(track_file)
         self._build()
 
     def _build(self) -> None:
@@ -38,7 +39,16 @@ class SimPlant:
         from racelab.simulation.track import TrackStyle, generate, oval
         self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
         style = TrackStyle.random(np.random.default_rng(self.seed)) if self.random_style else TrackStyle()
-        track = oval(style=style) if self.oval_track else generate(self.seed, style=style)
+        if self.track_file is not None:            # Track Studio file (schema v1/v2)
+            from racelab.track_studio.spec import TrackSpec
+            spec = TrackSpec.load(self.track_file)
+            if self.random_style:
+                spec.style = style
+            track = spec.to_track()
+        elif self.oval_track:
+            track = oval(style=style)
+        else:
+            track = generate(self.seed, style=style)
         self.env = SimEnv(track, self.camera, config=SimConfig(video_latency=self.video_latency), seed=self.seed)
         self.period = 1.0 / self.env.cfg.camera_fps
         self._obs = self.env.reset()
@@ -51,6 +61,7 @@ class SimPlant:
             self.random_style = random_style
         if new_track:
             self.seed += 1
+            self.track_file = None
         self._build()
 
     def tick(self, cmd: Command) -> Frame | None:

@@ -9,6 +9,7 @@
     POST /api/mode         {"mode": "auto"|"manual"}
     POST /api/controller   {"name": "pure_pursuit"|"pid"|"mpc"}
     POST /api/reset        {"new_track": bool, "random_style": bool}   (sim only)
+    GET  /studio, /api/studio/*  Track Studio (M5, see ``racelab.web.studio``)
 
 The server binds to 127.0.0.1 by default (desktop race UI, D-011).
 """
@@ -29,9 +30,11 @@ from racelab.live.session import LiveSession
 STATIC = Path(__file__).resolve().parent / "static"
 
 
-def create_app(session: LiveSession, manage_lifecycle: bool = True) -> FastAPI:
+def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: Path | None = None) -> FastAPI:
+    from racelab.web.studio import TRACKS_DIR, create_studio_router
     app = FastAPI(title="racelab live")
     app.state.session = session
+    app.include_router(create_studio_router(tracks_dir or TRACKS_DIR))
 
     if manage_lifecycle:
         @app.on_event("startup")

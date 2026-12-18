@@ -50,12 +50,20 @@ class Scenario:
     understeer: float
     frame_drop: float
     s0_frac: float
+    track_file: str | None = None   # fixed Track Studio track; None = procedural track per seed
 
     def build(self, camera: CameraModel, cv_threads: int = 1) -> tuple[SimEnv, float]:
         """Returns the env and the latency estimate the controller is told (s)."""
         rng = np.random.default_rng(self.seed + 7)
         style = TrackStyle.random(rng) if self.random_style else TrackStyle()
-        track = generate(self.seed, GeneratorParams(width=self.track_width), style=style)
+        if self.track_file:
+            from racelab.track_studio.spec import TrackSpec
+            spec = TrackSpec.load(self.track_file)
+            if self.random_style:
+                spec.style = style
+            track = spec.to_track()     # its own width (track_width is ignored)
+        else:
+            track = generate(self.seed, GeneratorParams(width=self.track_width), style=style)
         vp = VehicleParams(steer_full_left_deg=self.steer_left_deg, steer_full_right_deg=self.steer_right_deg,
                            steer_offset_deg=self.steer_offset_deg, v_max=self.v_max,
                            throttle_dead_zone=self.dead_zone, speed_tau_up=self.speed_tau_up,
@@ -69,7 +77,9 @@ class Scenario:
         return asdict(self)
 
 
-def make_suite(name: str, n: int) -> list[Scenario]:
+def make_suite(name: str, n: int, track_file: str | None = None) -> list[Scenario]:
+    """``track_file``: keep one Track Studio track and randomise everything else (car,
+    latency, colours, start position) - e.g. the class mat."""
     base = SUITE_OFFSETS[name]
     out = []
     for i in range(n):
@@ -91,6 +101,7 @@ def make_suite(name: str, n: int) -> list[Scenario]:
             understeer=float(r.uniform(0.2, 0.8)),
             frame_drop=float(r.uniform(0.0, 0.05)),
             s0_frac=float(r.uniform(0, 1)),
+            track_file=None if track_file is None else str(track_file),
         ))
     return out
 

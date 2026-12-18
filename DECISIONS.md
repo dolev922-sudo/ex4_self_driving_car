@@ -123,3 +123,38 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   once armed. Real-car mode needs `--car --i-confirm-safe-environment`, typing `CAR`, and
   a confirmation in the page; it starts DISARMED (stop packets only). Server binds
   127.0.0.1 by default.
+
+## D-022 · 2026-12-18 · Proposed — Track Studio: control-point specs, per-side feasibility
+- A track is edited as a closed loop of control points joined by a **centripetal
+  Catmull-Rom** spline (passes through the points, no cusps inside a segment). File =
+  JSON schema v2, a superset of the simulator's v1 track file (it also stores the sampled
+  centre), so every studio track drives the simulator, the live sim page and the
+  benchmark without conversion.
+- Feasibility limits come from `VehicleParams` (never hard-coded) and turning radius is
+  checked **per side** (left turns vs the left lock, right vs right), because the real
+  steering is asymmetric. Errors: turn radius < 1.3 × car minimum, road overlapping
+  itself, road narrower than 3 car widths, footprint larger than the mat (if given).
+  Warnings: neighbouring stretches closer than 1.6 widths (perception), curvature rate
+  above the servo slew limit, no near-straight after the start line, unusual width/length.
+- Generator families: `fourier` (M3), `blob` (spline through jittered points), `fillet`
+  (polygon with arc corners: straights + constant-radius turns, like printed mats).
+  Rejection sampling until feasible; deterministic per seed and family.
+- Web editor at `/studio` (standalone `scripts/track_studio.py`, and inside the Live
+  server). Track names are restricted to `[A-Za-z0-9_-]` so requests cannot escape the
+  tracks folder; saving never overwrites silently.
+
+## D-023 · 2026-12-18 · Proposed — Image import: colour-agnostic "constant-width ring"
+- The road is the colour region that forms a ring with a near-constant width (k-means
+  colour layers or a user-picked road pixel). The floor/verge around a road is also a
+  ring but its width varies, which rejects it. Painted lines are merged back when the
+  union is still a constant-width ring. Centreline = midpoints between the outer and inner
+  boundary; scale from metres/px, else from a given road width, else the PROVISIONAL
+  0.27 m (recorded as an ASSUMPTION in the file).
+- Limitation (KI-26): fails when the road has the same colour as the mat border (true
+  for the class mat photo). The editor is the fallback; the class mat was traced by hand.
+
+## D-024 · 2026-12-18 · Proposed — Class mat as a reference track
+- `tracks/class_mat.json` was traced from the assignment's top-down photo (straights, arcs,
+  two Bézier blends), oriented by the mat's chevrons, starting at the chequered line.
+  It is the primary sim track for M9 preparation. Scale depends on the real road width
+  (owner to measure); all radii and lengths scale with it.

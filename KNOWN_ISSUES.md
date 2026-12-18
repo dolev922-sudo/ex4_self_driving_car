@@ -56,6 +56,19 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 - KI-19 Sim realism gaps: flat world, plain backdrop (no people/furniture/glare), no
   junctions or overlapping roads, kinematic (no slip) vehicle; vehicle/latency parameters
   are ASSUMPTION. Sim results do not predict physical performance until calibrated (M9).
+- KI-26 Image import fails on the class mat photo: the road and the mat border share one
+  dark colour, so no constant-width ring exists ("no closed road found"). Works on scans or
+  drawings where the road differs from its surroundings (tests: rendered mats, 5 colour
+  schemes, centreline < 5 mm mean error). Perspective photos are not rectified.
+- KI-27 The class mat is tight: at the assumed road width 0.27 m its sharpest turns have
+  R ≈ 0.10–0.13 m (left and right). The sim car (±25°, R_min 0.089 m) drives it, but below
+  the 1.3× margin; a car with the PROVISIONAL ~8° left lock (R_min ≈ 0.30 m) could not.
+  The real steering angles (M9 calibration) and the real road width decide this.
+  Parallel stretches are only ~0.29 m apart centre-to-centre (neighbouring road visible
+  in the camera) → perception risk.
+- KI-28 Catmull-Rom curvature depends on point spacing: sparse points undershoot arc radii
+  (12 points on a circle: R −15 %). The feasibility check always measures the spline that
+  is actually driven, so it stays correct; keep control points ≤ ~5 cm apart on tight arcs.
 - KI-24 Firmware failsafe ≈ 1.1 s (owner estimate): on a Wi-Fi drop the car keeps its last
   command for ~1 s; our heartbeat cannot help if the link itself is lost. Keep speeds low.
 - KI-25 (FIXED 2026-12-18) g2g runs reported 1.1–3.8 s samples (up to every other sample in
