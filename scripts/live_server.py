@@ -63,6 +63,9 @@ def main() -> None:
     ap.add_argument("--latency", type=float, default=0.15, help="sim video latency / car latency estimate (s)")
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
+    ap.add_argument("--rtsp-url", default=None, help="car video URL (default live/ch00_1)")
+    ap.add_argument("--rtsp-transport", choices=["udp", "tcp"], default=None, help="pyav only (default udp)")
+    ap.add_argument("--decoder-threads", type=int, default=None, help="pyav only (default 1 = lowest delay)")
     ap.add_argument("--max-throttle", type=float, default=None)
     ap.add_argument("--throttle-raw-max", type=int, default=None,
                     help="car: raw throttle byte at normalized 1.0 (default profile: 138; >138 untested)")
@@ -86,7 +89,14 @@ def main() -> None:
         if input("Type CAR to connect to the real car (it starts DISARMED): ").strip() != "CAR":
             sys.exit("aborted")
         slot = LatestValue()
-        plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip, throttle_raw_max=a.throttle_raw_max)
+        src_opts = {}
+        if a.backend == "pyav":
+            if a.rtsp_transport:
+                src_opts["transport"] = a.rtsp_transport
+            if a.decoder_threads is not None:
+                src_opts["thread_count"] = a.decoder_threads
+        plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip, throttle_raw_max=a.throttle_raw_max,
+                         url=a.rtsp_url, source_options=src_opts)
         print(f"throttle: normalized 1.0 = raw {plant.profile.throttle(1.0)}, "
               f"max-throttle cap = raw {plant.profile.throttle_raw(a.max_throttle if a.max_throttle is not None else 0.3)}")
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 0.3,

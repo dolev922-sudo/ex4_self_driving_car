@@ -97,7 +97,7 @@ class CarPlant:
     def __init__(self, command_slot: LatestValue[ApprovedCommand], source=None, heartbeat=None,
                  backend: str = "pyav", url: str | None = None, bind_ip: str | None = None,
                  target: tuple[str, int] | None = None, period_s: float = 0.05,
-                 throttle_raw_max: int | None = None) -> None:
+                 throttle_raw_max: int | None = None, source_options: dict | None = None) -> None:
         import dataclasses
         from racelab.calibration import ActuatorProfile
         from racelab.calibration.profile import PiecewiseMap
@@ -106,7 +106,8 @@ class CarPlant:
         from racelab.video.sources import DEFAULT_RTSP_URL, make_source
         self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
         self.period = period_s
-        self.source = source if source is not None else make_source(backend, url or DEFAULT_RTSP_URL)
+        self.source = source if source is not None else make_source(backend, url or DEFAULT_RTSP_URL,
+                                                                    **(source_options or {}))
         if heartbeat is None:
             profile = ActuatorProfile.load(ROOT / "configs/vehicles/xk6401_provisional.json")
             if throttle_raw_max is not None:
@@ -121,6 +122,7 @@ class CarPlant:
                                         bind_ip=bind_ip)
         self.heartbeat = heartbeat
         self._last_idx = -1
+        self._slot_ver = 0
 
     def start(self) -> "CarPlant":
         self.heartbeat.start()
@@ -132,12 +134,17 @@ class CarPlant:
 
     def tick(self, cmd: Command) -> Frame | None:
         t_end = now() + self.period * 2
+        slot = getattr(self.source, "slot", None)
         while now() < t_end:
-            f = self.source.latest()
+            if slot is not None:            # wake on the new frame itself (no polling delay)
+                f, self._slot_ver = slot.wait_new(self._slot_ver, timeout=max(0.0, t_end - now()))
+            else:
+                f = self.source.latest()
             if f is not None and f.index != self._last_idx:
                 self._last_idx = f.index
                 return f
-            time.sleep(0.003)
+            if slot is None:
+                time.sleep(0.003)
         return self.source.latest()
 
     def now(self) -> float:

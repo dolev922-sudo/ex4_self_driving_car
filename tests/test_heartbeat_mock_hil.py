@@ -150,3 +150,25 @@ def test_invalid_packets_are_flagged(car):
     assert wait_until(lambda: len(car.snapshot()) == 2)
     assert not any(r.valid for r in car.snapshot())
     assert car.state() == (None, 128)
+
+
+def test_new_command_is_sent_immediately_not_at_next_period(car):
+    """Latency: a new approved command must not wait for the next 20 Hz tick."""
+    slot: LatestValue[ApprovedCommand] = LatestValue()
+    sends: list[float] = []
+    hb = HeartbeatSender(slot, PacketEncoder(PROFILE), car.address, rate_hz=5,   # 200 ms period
+                         on_send=lambda t, pkt: sends.append(t)).start()
+    try:
+        time.sleep(0.05)
+        delays = []
+        for k in range(5):
+            time.sleep(0.07)
+            n = len(sends)
+            t0 = now()
+            slot.publish(ApprovedCommand(Command(0.0, 0.3), t0, k + 1))
+            assert wait_until(lambda: len(sends) > n, timeout=0.5)
+            delays.append(sends[n] - t0)
+        assert max(delays) < 0.04          # vs up to 200 ms with a period-only heartbeat
+        assert hb.stats.immediate_sent >= 5
+    finally:
+        hb.close()

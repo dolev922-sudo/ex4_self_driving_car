@@ -317,3 +317,16 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Sim: class mat 2 clean laps (23.0 / 22.2 s); held-out 50: PP **98 %** (92 %), PID 86 %
   (84 %), MPC 82 % (78 %). Real closed-loop effect: UNKNOWN until the next run.
 - Tried and rejected: closing dashed lines along z (`dash_bridge_m`, kept, default off) - no gain.
+
+## D-037 · 2026-12-21 · Accepted (owner: improve latency) — Cut avoidable delay on the live path
+- Measured on real 720p race frames: detection ~3 ms (median, work width 640; 320 px is not
+  faster), overlay + JPEG ~2 ms. Processing is not the bottleneck, so D-033's ROI/downscale
+  is not needed for speed. The measured g2g ~148 ms (2026-12-17) is camera + Wi-Fi + decode.
+- Changes: (1) the heartbeat sends a new approved command at once (min 15 ms spacing)
+  instead of waiting for the next 20 Hz tick (saves ~25 ms average, up to 50 ms);
+  (2) the car loop wakes on the new frame (no 3 ms polling); (3) `live_server.py
+  --rtsp-transport udp|tcp --decoder-threads N --rtsp-url URL`; (4) `latency_g2g.py sweep`:
+  one command measures g2g for PyAV UDP/TCP x threads 1/auto and OpenCV, and checks
+  read-only whether `live/ch00_0` exists (results `recordings/latency/sweep_*.json`);
+  (5) race telemetry now logs frame_age_ms, perception_ms, control_ms, loop_hz.
+- Not measured on the car yet (needs the owner offline run, KI-39).

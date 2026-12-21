@@ -79,6 +79,7 @@ class HeartbeatStats:
     stale_ticks: int = 0        # subset: a command existed but was too old
     send_errors: int = 0
     max_interval_s: float = 0.0  # worst gap between two sends (jitter indicator)
+    immediate_sent: int = 0     # sends triggered by a new command (not by the period)
     last_error: str = ""
 
 
@@ -92,6 +93,8 @@ class HeartbeatSender:
         stale_timeout_s: float = 0.25,
         bind_ip: str | None = None,
         shutdown_stop_packets: int = 10,
+        send_on_new: bool = True,
+        min_interval_s: float = 0.015,
         on_send: Callable[[float, bytes], None] | None = None,
     ) -> None:
         if not 1.0 <= rate_hz <= 200.0:
@@ -104,6 +107,10 @@ class HeartbeatSender:
         self.period = 1.0 / rate_hz
         self.stale_timeout_s = stale_timeout_s
         self.shutdown_stop_packets = shutdown_stop_packets
+        # latency: send a new approved command at once instead of at the next period tick
+        # (saves ~half a period on average); the period still runs as the heartbeat.
+        self.send_on_new = send_on_new and hasattr(source, "wait_new")
+        self.min_interval_s = min_interval_s
         self.on_send = on_send
         self.stats = HeartbeatStats()
         self._sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
@@ -156,6 +163,7 @@ class HeartbeatSender:
     def _run(self) -> None:
         next_t = now()
         last_send: float | None = None
+        version = self.source.version if self.send_on_new else 0
         while not self._stop_evt.is_set():
             t = now()
             if self._suspended.is_set():
@@ -167,12 +175,26 @@ class HeartbeatSender:
                     self.stats.max_interval_s = max(self.stats.max_interval_s, t - last_send)
                 last_send = t
             next_t += self.period
-            delay = next_t - now()
-            if delay < -self.period:  # fell far behind (e.g. OS hiccup): resync, don't burst
+            if next_t - now() < -self.period:  # fell far behind (OS hiccup): resync, don't burst
                 next_t = now()
-                delay = 0.0
-            if delay > 0:
-                self._stop_evt.wait(delay)
+            if not self.send_on_new:
+                delay = next_t - now()
+                if delay > 0:
+                    self._stop_evt.wait(delay)
+                continue
+            while not self._stop_evt.is_set():
+                delay = next_t - now()
+                if delay <= 0:
+                    break                       # periodic heartbeat
+                _, v = self.source.wait_new(version, timeout=min(delay, 0.05))
+                if v != version:
+                    version = v
+                    gap = self.min_interval_s - (now() - (last_send or 0.0))
+                    if gap > 0:
+                        self._stop_evt.wait(gap)
+                    self.stats.immediate_sent += 1
+                    next_t = now()              # send now; the period restarts from here
+                    break
 
     def close(self) -> None:
         """Stop the thread, then send a burst of stop packets (instructor: 10 x 50 ms)."""
