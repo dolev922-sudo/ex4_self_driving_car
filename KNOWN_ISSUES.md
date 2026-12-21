@@ -156,3 +156,11 @@ See `PROJECT_STATUS.md §Questions`.
 - Not a steering-lock problem alone. Needs a tight-corner behaviour (slow down when the
   visible road ends, turn at full lock towards the side where the road continues, re-acquire)
   or a map-based prior of the known mat. Steering angles in degrees are still unmeasured.
+
+## KI-38 · 2026-12-21 · Open — Floor throttle dead zone is much larger than modelled
+- Circle test on the floor: normalized throttle 0.4 (raw 132) barely moved the car. The
+  controller's nominal model and the simulator assume a dead zone of 0.08, so their low
+  speeds (corner crawl 0.12 m/s → throttle ~0.2) would not move the real car at all.
+- Next: re-run the circle test from throttle 0.6 upward (+ key) to find the first throttle
+  that drives on the floor, then set `throttle_dead_zone` in the controller model and the
+  sim from it. The profile maps normalized 1.0 to raw 138 (instructor forward 0x8A).
