@@ -72,3 +72,17 @@ def test_circle_physical_needs_floor_confirmation(st):
         st.main(["circle"])                                   # no --i-confirm-safe-environment
     with pytest.raises(SystemExit):
         st.main(["--i-confirm-wheels-off-ground", "circle"])  # the stand flag is not enough
+
+
+def test_speed_mock_sends_exact_raw_values_and_stops(st):
+    out = st.main(["--mock", "--auto", "speed", "--raws", "134,150,160", "--seconds", "0.2",
+                   "--countdown", "0.05"])
+    assert [r["raw_sent"][1] for r in out["steps"]] == [134, 150, 160]
+    assert "estop" in str(out["transitions"][-1]["dst"]).lower()
+
+
+def test_speed_physical_needs_floor_confirmation_and_range(st):
+    with pytest.raises(SystemExit):
+        st.main(["speed"])
+    with pytest.raises(SystemExit):
+        st.main(["--mock", "--auto", "speed", "--raws", "201"])

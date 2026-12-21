@@ -201,3 +201,6 @@ See `PROJECT_STATUS.md §Questions`.
   confidence drops to ~0.2 and the controller stops (corner mode needs a bent path end, which
   the detector never produced). Next: wider raw range (`--throttle-raw-max 170
   --throttle-dead-zone 0.15`), and a turn cue for sharp turns, tested offline on this video.
+- KI-38 follow-up (2026-12-21): `stand_test.py --i-confirm-safe-environment speed` drives
+  straight runs at fixed raw throttle values (default 134,136,138,140,145,150,160; 2 s each)
+  and asks for the distance in cm after each run -> speed table for `NominalModel` (not run yet).

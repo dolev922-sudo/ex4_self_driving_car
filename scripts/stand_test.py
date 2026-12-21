@@ -20,6 +20,10 @@ circle          FLOOR test (not a stand test): full lock left, pause, full lock 
                 low throttle, for filming the turning circle from above. Needs
                 --i-confirm-safe-environment and typing FLOOR. SPACE = E-stop (latched),
                 +/- = throttle step, Ctrl+C = stop. Steering ends come from the profile.
+speed           FLOOR test: straight runs at fixed RAW throttle values (one per step, the
+                operator places the car and presses Enter before each). After each run
+                type the distance travelled in cm (ruler) -> speed table for the controller
+                model (KI-38). Same confirmation and keys as circle (SPACE = E-stop).
 
 Every run writes a JSON log to recordings/stand_tests/ (git-ignored).
 
@@ -116,15 +120,20 @@ class Session:
             self.mock.close()
 
 
+FLOOR_TESTS = ("circle", "speed")
+SPEED_RAW_CEILING = 200          # same software ceiling as live_server --throttle-raw-max
+
+
 def confirm_physical(a: argparse.Namespace) -> None:
     if a.mock:
         return
     if ipaddress.ip_address(a.host).is_loopback:
         return
-    if a.cmd == "circle":
+    if a.cmd in FLOOR_TESTS:
         if not a.i_confirm_safe_environment:
-            sys.exit("Refusing: the circle test drives on the floor; needs --i-confirm-safe-environment.")
-        print("\n=== PHYSICAL FLOOR TEST: the car WILL drive in circles ===")
+            sys.exit(f"Refusing: the {a.cmd} test drives on the floor; needs --i-confirm-safe-environment.")
+        what = "in circles" if a.cmd == "circle" else "straight ahead, faster at each step"
+        print(f"\n=== PHYSICAL FLOOR TEST: the car WILL drive {what} ===")
         print(" * Clear floor, at least 1 m free around the car, no people/pets/cables in the way.")
         print(" * Phone app disconnected from the car; laptop on the car's Wi-Fi.")
         print(" * SPACE = E-stop. Hand ready to pick up / switch off the car.")
@@ -433,6 +442,95 @@ def cmd_circle(s: Session) -> dict:
             "transitions": [vars(t) for t in sup.transitions]}
 
 
+def _live_key():
+    try:
+        import msvcrt
+        return lambda: msvcrt.getwch() if msvcrt.kbhit() else None
+    except ImportError:  # non-Windows: no live keys (Ctrl+C still stops)
+        return lambda: None
+
+
+def cmd_speed(s: Session) -> dict:
+    """Straight runs at fixed raw throttle values; the operator types the distance travelled."""
+    import dataclasses
+    from racelab.calibration.profile import PiecewiseMap
+    a = s.a
+    raws = [int(r) for r in a.raws.split(",") if r.strip()]
+    stop_raw = s.profile.throttle_stop_raw
+    if not raws or any(not stop_raw < r <= SPEED_RAW_CEILING for r in raws):
+        sys.exit(f"--raws must be in ({stop_raw}, {SPEED_RAW_CEILING}]")
+    # normalized throttle t maps linearly onto stop..ceiling, so every raw value is reachable
+    prof = dataclasses.replace(s.profile, throttle=PiecewiseMap(((0.0, stop_raw), (1.0, SPEED_RAW_CEILING))))
+    span = SPEED_RAW_CEILING - stop_raw
+    key = _live_key()
+    slot: LatestValue[ApprovedCommand] = LatestValue()
+    sup = SafetySupervisor(slot, SafetyLimits(max_abs_steering=1.0, max_throttle=1.0, max_frame_age_s=None))
+    hb = make_sender(s, slot, PacketEncoder(prof))
+    hb.start()
+    rows = []
+    try:
+        for k, raw in enumerate(raws, 1):
+            thr = (raw - stop_raw) / span
+            cmd = Command(a.steering, thr)
+            sent = prof.to_raw(cmd)
+            if a.auto:
+                ans = ""
+            else:
+                ans = input(f"\nStep {k}/{len(raws)}: raw throttle {raw}. Put the car at the start mark, "
+                            "pointing straight; Enter = go, q = quit: ").strip().lower()
+            if ans == "q":
+                break
+            t_end = now() + a.countdown
+            while now() < t_end:
+                sup.process(Command.stop())
+                time.sleep(0.02)
+            sup.arm(authorized=True, reason=f"speed test raw {raw} (operator confirmed FLOOR)")
+            t_start = now()
+            s.log("run", raw_throttle=raw, raw_sent=sent, steering=a.steering, seconds=a.seconds)
+            estop = False
+            while now() - t_start < a.seconds:
+                if key() == " ":
+                    sup.estop("keyboard")
+                    estop = True
+                ac = sup.process(cmd)
+                print(f"\r raw {raw}: {sup.state.value:8s} thr={ac.command.throttle:.3f} "
+                      f"left={a.seconds - (now() - t_start):4.1f}s   ", end="")
+                if sup.state == SafetyState.ESTOP:
+                    break
+                time.sleep(0.02)
+            ran = now() - t_start
+            if sup.state == SafetyState.ESTOP:
+                sup.acknowledge()
+            else:
+                sup.disarm("run end")
+            for _ in range(10):                       # stop for a moment before the next prompt
+                sup.process(Command.stop())
+                time.sleep(0.02)
+            print()
+            dist = s.ask(f"  distance travelled in cm (Enter = skip, e.g. 23): ", auto="")
+            row = {"raw_throttle": raw, "raw_sent": list(sent), "seconds": round(ran, 3),
+                   "estop": estop, "distance_cm": None, "speed_mps": None}
+            try:
+                d = float(dist.replace(",", "."))
+                row["distance_cm"] = d
+                row["speed_mps"] = round(d / 100 / ran, 4) if ran > 0 else None
+            except ValueError:
+                row["note"] = dist
+            rows.append(row)
+            s.log("observation", **row)
+            if estop:
+                print("  E-STOP: ending the test.")
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sup.estop("end")
+        hb.close()
+        s.log("stopped", stats=vars(hb.stats))
+    ans = s.ask("Notes (did it drive straight? wheel spin? anything odd?): ", auto="mock")
+    return {"steps": rows, "observation": ans, "transitions": [vars(t) for t in sup.transitions]}
+
+
 # --------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -490,6 +588,14 @@ def build_parser() -> argparse.ArgumentParser:
     c.add_argument("--pause", type=float, default=3.0)
     c.add_argument("--countdown", type=float, default=5.0)
     c.set_defaults(func=cmd_circle)
+
+    p = sub.add_parser("speed")
+    p.add_argument("--raws", default="134,136,138,140,145,150,160",
+                   help=f"raw throttle bytes, one straight run each (max {SPEED_RAW_CEILING})")
+    p.add_argument("--seconds", type=float, default=2.0, help="drive time per run")
+    p.add_argument("--steering", type=float, default=0.0, help="normalized (0 = profile centre)")
+    p.add_argument("--countdown", type=float, default=1.0)
+    p.set_defaults(func=cmd_speed)
     return ap
 
 
