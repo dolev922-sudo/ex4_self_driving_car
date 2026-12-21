@@ -256,3 +256,15 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   (no automatic re-entry). This copies what the owner did by hand on the real mat.
 - Chosen over a map-based localisation of the known mat (KISS). Parameters are
   ASSUMPTION values, picked on the nominal class mat run; not tuned.
+
+## D-033 · 2026-12-21 · Accepted (owner) — Lane detection works on a horizon ROI, downscaled to ~320 px
+- The detector processes only the image region below the horizon plus a small margin above
+  it (default ~5 % of the image height). The horizon row comes from the camera calibration
+  and is stored in the config (`horizon_frac` in `configs/camera/*.json`), never a fixed
+  pixel number. After cropping, the ROI is downscaled to ~320 px wide.
+- Effect: less processing time and fewer false detections (sky, walls, people above the
+  horizon). It does **not** reduce camera encode, network or decode latency.
+- Status: not yet implemented. Today the detector resizes the full frame to
+  `work_width = 960` and the BEV remap only samples rays below the horizon. Before the
+  switch to ~320 px, check on both real videos that the far road (~0.3 m ahead) keeps
+  enough pixels; the IPM cell size is 3.25 mm.

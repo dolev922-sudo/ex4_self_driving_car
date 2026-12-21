@@ -164,3 +164,12 @@ See `PROJECT_STATUS.md §Questions`.
 - Next: re-run the circle test from throttle 0.6 upward (+ key) to find the first throttle
   that drives on the floor, then set `throttle_dead_zone` in the controller model and the
   sim from it. The profile maps normalized 1.0 to raw 138 (instructor forward 0x8A).
+
+## KI-39 · 2026-12-21 · Open (constraint) — No internet while the laptop is on the car Wi-Fi
+- The car's Wi-Fi gives no internet, and the owner has no USB tethering, Ethernet or second
+  Wi-Fi adapter. Claude cannot help live during any hardware session.
+- Rule: every hardware test is a script that runs on its own (no Claude), is started with a
+  single command, and writes its results to a file (JSON/CSV) under `recordings/<test>/`
+  (git-ignored; the existing scripts already do this: `stand_tests/`, `latency/`, `races/`).
+  The owner runs it, switches back to the home Wi-Fi, and Claude reads the files.
+- The race itself runs fully offline (live server, perception and control on the laptop).

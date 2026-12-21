@@ -452,6 +452,13 @@ successfully in the container. No product code exists yet.
 - Physical stand tests: approved, but the laptop was on home Wi-Fi (10.0.0.19) — the car
   was not connected, so **none were run**. They need the owner at the car (STAND prompt).
 
+## Working constraints (2026-12-21, from the cloud session)
+- No internet while the laptop is on the car Wi-Fi (KI-39): every hardware test is a
+  one-command script that runs without Claude and writes JSON/CSV under `recordings/`;
+  the owner switches back to home Wi-Fi and Claude reads the results. The race runs offline.
+- Latency follow-up items and the Windows pre-run checklist: ARCHITECTURE §5, PROJECT_PLAN M1.
+- Lane detection on a horizon ROI downscaled to ~320 px: D-033 (accepted, not implemented).
+
 ## Questions for the owner (open)
 
 1. ★ Review the overlay videos `recordings/offline/m2_*/overlay.mp4` — acceptable as the
