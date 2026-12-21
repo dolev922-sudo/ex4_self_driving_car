@@ -113,3 +113,17 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 ## Open questions for the owner
 
 See `PROJECT_STATUS.md §Questions`.
+
+## KI-36 · 2026-12-21 · Open — Measured road width (0.12-0.16 m) is ~half the video estimate
+- The owner measured the whole road (edge to edge) at 0.12-0.16 m. The camera model
+  (lens height 32 mm, equidistant 120 deg, horizon 0.555 H) reads ~0.24-0.27 m from the
+  videos. Ground distances in that model scale linearly with the lens height, so the model's
+  metres are ~1.7-1.9x too large somewhere: lens height, FOV axis/model, pitch, or the
+  videos were recorded on a different (larger) mat. Unresolved; the checkerboard
+  calibration (PROJECT_PLAN calibration step 6) or a known-size object in the video settles it.
+- `tracks/class_mat.json` was rebuilt at 0.14 m (length 4.60 m). At that scale the tightest
+  turns are R = 0.049 m (left) and 0.061 m (right) on the centreline, while the sim car
+  needs >= 0.116 m (kinematic 0.089 m at the PROVISIONAL 25 deg lock, x1.3 margin) →
+  feasibility check fails. The real steering angles in degrees (still unmeasured) decide
+  whether the car can take the hairpins at all, possibly only by using the full road width.
+- Sim results on the class mat recorded before 2026-12-21 (M5/M7) are at the old 0.27 m scale.

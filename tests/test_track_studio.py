@@ -214,14 +214,16 @@ def test_class_mat_track_file():
     spec = TrackSpec.load(p)
     tr = spec.to_track()
     assert spec.source["kind"] == "traced"
-    assert 8.0 < tr.length < 10.0
+    # scale-free: the photo fixes shapes in road widths; the metre scale follows the
+    # measured road width (0.14 m nominal since 2026-12-21, KI-36)
+    assert 30 < tr.length / tr.width < 36
     x, y, yaw = tr.pose_at(0.0)
     assert abs(yaw + np.pi / 2) < 0.15            # starts down the left straight (mat chevrons)
     assert x < 0                                  # on the left side of the mat
     rep = check(tr)
-    # the class mat is tight: R ~ 0.10 m at the given scale (documented, KI-27)
+    # the class mat is tight: tightest left turn R ~ 0.35 road widths (KI-27, KI-36)
     left = next(c for c in rep.checks if c.name == "turn_radius_left")
-    assert 0.08 < left.value < 0.13
+    assert 0.30 < left.value / tr.width < 0.45
 
 
 # ------------------------------------------------------------------ web API
