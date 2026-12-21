@@ -227,3 +227,15 @@ def test_web_arm_real_car_requires_confirmation():
         finally:
             s.close()
 
+
+
+def test_live_session_throttle_dead_zone_override():
+    """KI-38: the floor dead zone is far above the 0.08 assumption; the live server can set it."""
+    s = LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(max_throttle=1.0, realtime=False, throttle_dead_zone=0.55))
+    m = s.controller.p.model
+    assert m.throttle_dead_zone == 0.55
+    assert m.throttle_for(0.0) == 0.0 and 0.55 < m.throttle_for(0.01) < 0.57
+    assert m.throttle_for(10.0) == 1.0
+    s2 = LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(max_throttle=1.0, realtime=False))
+    assert s2.controller.p.model.throttle_dead_zone == 0.08

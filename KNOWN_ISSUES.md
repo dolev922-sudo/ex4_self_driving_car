@@ -173,3 +173,6 @@ See `PROJECT_STATUS.md §Questions`.
   (git-ignored; the existing scripts already do this: `stand_tests/`, `latency/`, `races/`).
   The owner runs it, switches back to the home Wi-Fi, and Claude reads the files.
 - The race itself runs fully offline (live server, perception and control on the laptop).
+- KI-38 follow-up (2026-12-21): `live_server.py --throttle-dead-zone X` overrides the controller model's dead
+  zone for the live run (the simulator plant keeps 0.08, so a sim session with a large
+  override drives too fast). First mat runs use 0.55 (floor: 0.4 barely moved, 0.6 slow).

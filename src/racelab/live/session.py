@@ -33,6 +33,7 @@ class SessionConfig:
     max_throttle: float = 0.3          # car default (SafetyLimits); sim may raise it
     max_frame_age_s: float = 0.5
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
+    throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
@@ -85,6 +86,8 @@ class LiveSession:
         cp = ControllerParams(**spec.get("params", {}))
         cp.video_latency_s = self.cfg.video_latency_estimate_s
         cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
+        if self.cfg.throttle_dead_zone is not None:
+            cp.model.throttle_dead_zone = float(self.cfg.throttle_dead_zone)
         if name == "learned":
             from racelab.controllers.learned import LearnedController
             return LearnedController(cp, spec["gains"]["weights"])

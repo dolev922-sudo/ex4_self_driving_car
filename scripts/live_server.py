@@ -54,6 +54,8 @@ def main() -> None:
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
     ap.add_argument("--max-throttle", type=float, default=None)
+    ap.add_argument("--throttle-dead-zone", type=float, default=None,
+                    help="controller model: normalized throttle where the car starts to move (KI-38)")
     ap.add_argument("--controller", default="pure_pursuit")
     ap.add_argument("--learned", default=None, help="M7 model (models/driving/*.npz) - adds 'learned' (experimental)")
     ap.add_argument("--no-record", action="store_true", help="do not write recordings/races/<id> per race")
@@ -70,12 +72,14 @@ def main() -> None:
         slot = LatestValue()
         plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 0.3,
-                            video_latency_estimate_s=a.latency, record=not a.no_record)
+                            video_latency_estimate_s=a.latency, record=not a.no_record,
+                            throttle_dead_zone=a.throttle_dead_zone)
         session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller, controller_specs=load_specs(a.learned))
     else:
         plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
-                            video_latency_estimate_s=a.latency, record=not a.no_record)
+                            video_latency_estimate_s=a.latency, record=not a.no_record,
+                            throttle_dead_zone=a.throttle_dead_zone)
         session = LiveSession(plant, cfg, controller=a.controller, controller_specs=load_specs(a.learned))
     token = None
     if a.host not in ("127.0.0.1", "localhost", "::1"):
