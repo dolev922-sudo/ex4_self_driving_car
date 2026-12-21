@@ -138,3 +138,17 @@ See `PROJECT_STATUS.md §Questions`.
   controllers re-tuned, benchmark v2 (PP 92 %, PID 80 %, MPC 74 % clean, sim). Still open:
   the physical cause of the scale error, and the class mat at 0.14 m, where all three
   controllers leave the road in lap 1 in sim (turns tighter than the car's assumed lock).
+
+## KI-37 · 2026-12-21 · Open — Class mat: the camera loses the road in the tight turns
+- Owner test 2026-12-21: driven by hand with the phone app at full lock and very low
+  speed, the real car makes the tightest hairpin on the real mat without leaving the road.
+- Sim at the real scale (Pure Pursuit, latency 0.15 s): the run leaves the road at
+  s ~ 0.7 m, the first tight turn (R = 0.052 m on the centreline), at 25 deg lock. With 30-40 deg
+  lock the result is the same; with a 0.25 m/s speed cap the car stops at that turn
+  (perception 'lost' in 1126 of 1197 cycles) and never finishes a lap. Frames show why:
+  near the turn the 32 mm-high camera sees the outer kerb, and the continuation of the road
+  is outside the view or only at the image edge, so the detector loses it; the turn starts
+  too late.
+- Not a steering-lock problem alone. Needs a tight-corner behaviour (slow down when the
+  visible road ends, turn at full lock towards the side where the road continues, re-acquire)
+  or a map-based prior of the known mat. Steering angles in degrees are still unmeasured.
