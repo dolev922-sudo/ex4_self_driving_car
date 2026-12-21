@@ -204,3 +204,13 @@ See `PROJECT_STATUS.md §Questions`.
 - KI-38 follow-up (2026-12-21): `stand_test.py --i-confirm-safe-environment speed` drives
   straight runs at fixed raw throttle values (default 134,136,138,140,145,150,160; 2 s each)
   and asks for the distance in cm after each run -> speed table for `NominalModel` (not run yet).
+
+## KI-41 · 2026-12-21 · Open — Office mat: detector drifts into the white margin outside the edge line
+- Race `recordings/races/20261221_204111_car` (D-036 settings): valid 47 %, repeated stops at
+  the outer edge of turns. The whole sheet is white, so the colour mask also accepts the white
+  margin between the solid edge line and the paper edge (and the floor-coloured gaps); in turns
+  the row tracker moves into that margin or towards the paper edge. Many frames also have
+  hands/feet in view.
+- Next: owner records a slow **manual** lap of the whole track (Live page, Manual mode; the
+  race recorder saves video + telemetry) so perception can be developed offline on every
+  turn; a line-based boundary model (dark lines as road edges) is the likely fix.
