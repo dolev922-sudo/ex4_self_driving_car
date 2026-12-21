@@ -58,3 +58,17 @@ def test_physical_requires_confirmation(st):
         st.main(["diff"])
     with pytest.raises(SystemExit):
         st.main(["--auto", "--i-confirm-wheels-off-ground", "diff"])
+
+
+def test_circle_mock_runs_both_sides_and_stops(st):
+    out = st.main(["--mock", "--auto", "circle", "--seconds", "0.2", "--pause", "0.1", "--countdown", "0.1"])
+    dst = [str(tr["dst"]).lower() for tr in out["transitions"]]
+    assert any("armed" in d and "dis" not in d for d in dst)     # it drove ...
+    assert "estop" in dst[-1]                                     # ... and ended latched stopped
+
+
+def test_circle_physical_needs_floor_confirmation(st):
+    with pytest.raises(SystemExit):
+        st.main(["circle"])                                   # no --i-confirm-safe-environment
+    with pytest.raises(SystemExit):
+        st.main(["--i-confirm-wheels-off-ground", "circle"])  # the stand flag is not enough

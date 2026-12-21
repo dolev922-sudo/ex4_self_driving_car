@@ -16,6 +16,10 @@ failsafe        Drive wheels at a low raw throttle, then STOP TRANSMITTING (no s
 drive           Keyboard drive through the safety supervisor (Windows console):
                 W/S throttle, A/D steer, SPACE = E-stop (latched), Q = quit.
                 Dead-man: keys must keep coming (auto-repeat) or throttle -> 0.
+circle          FLOOR test (not a stand test): full lock left, pause, full lock right, at a
+                low throttle, for filming the turning circle from above. Needs
+                --i-confirm-safe-environment and typing FLOOR. SPACE = E-stop (latched),
+                +/- = throttle step, Ctrl+C = stop. Steering ends come from the profile.
 
 Every run writes a JSON log to recordings/stand_tests/ (git-ignored).
 
@@ -116,6 +120,16 @@ def confirm_physical(a: argparse.Namespace) -> None:
     if a.mock:
         return
     if ipaddress.ip_address(a.host).is_loopback:
+        return
+    if a.cmd == "circle":
+        if not a.i_confirm_safe_environment:
+            sys.exit("Refusing: the circle test drives on the floor; needs --i-confirm-safe-environment.")
+        print("\n=== PHYSICAL FLOOR TEST: the car WILL drive in circles ===")
+        print(" * Clear floor, at least 1 m free around the car, no people/pets/cables in the way.")
+        print(" * Phone app disconnected from the car; laptop on the car's Wi-Fi.")
+        print(" * SPACE = E-stop. Hand ready to pick up / switch off the car.")
+        if input("Type FLOOR to continue: ").strip() != "FLOOR":
+            sys.exit("Not confirmed.")
         return
     if not a.i_confirm_wheels_off_ground:
         sys.exit("Refusing: physical target without --i-confirm-wheels-off-ground.")
@@ -357,6 +371,68 @@ def cmd_drive(s: Session) -> dict:
     return {"transitions": [vars(t) for t in sup.transitions]}
 
 
+def cmd_circle(s: Session) -> dict:
+    """Full lock left, pause, full lock right at a low throttle (turning circle on film)."""
+    try:
+        import msvcrt
+        def key():
+            return msvcrt.getwch() if msvcrt.kbhit() else None
+    except ImportError:  # non-Windows: no live keys (Ctrl+C still stops)
+        def key():
+            return None
+    a = s.a
+    slot: LatestValue[ApprovedCommand] = LatestValue()
+    sup = SafetySupervisor(slot, SafetyLimits(max_abs_steering=1.0, max_throttle=a.max_throttle,
+                                              max_frame_age_s=None))
+    hb = make_sender(s, slot, PacketEncoder(s.profile))
+    hb.start()
+    thr = a.throttle
+    phases = [("left", -1.0, a.seconds), ("pause", 0.0, a.pause), ("right", 1.0, a.seconds)]
+    if a.side != "both":
+        phases = [ph for ph in phases if ph[0] == a.side]
+    print(f"Start filming now. Driving starts in {a.countdown:.0f} s. SPACE = E-stop, +/- = throttle.")
+    t_end = now() + a.countdown
+    while now() < t_end:
+        sup.process(Command.stop())
+        time.sleep(0.02)
+    sup.arm(authorized=True, reason="circle test (operator confirmed FLOOR)")
+    s.log("armed", throttle=thr, max_throttle=a.max_throttle)
+    try:
+        for name, steer, dur in phases:
+            s.log("phase", name=name, steering=steer, throttle=thr if name != "pause" else 0.0,
+                  raw=s.profile.to_raw(Command(steer, thr if name != "pause" else 0.0)))
+            t_end = now() + dur
+            while now() < t_end:
+                k = key()
+                if k == " ":
+                    sup.estop("keyboard")
+                    s.log("ESTOP")
+                elif k in ("+", "="):
+                    thr = min(a.max_throttle, thr + 0.05)
+                    s.log("throttle", value=round(thr, 2))
+                elif k in ("-", "_"):
+                    thr = max(0.0, thr - 0.05)
+                    s.log("throttle", value=round(thr, 2))
+                cmd = Command(steer, thr if name != "pause" else 0.0)
+                ac = sup.process(cmd)
+                print(f"\r{name:5s} {sup.state.value:8s} steer={ac.command.steering:+.2f} "
+                      f"thr={ac.command.throttle:.2f} left={t_end - now():4.1f}s   ", end="")
+                if sup.state == SafetyState.ESTOP:
+                    raise KeyboardInterrupt
+                time.sleep(0.02)
+            print()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        sup.estop("end")
+        hb.close()
+        print()
+        s.log("stopped", stats=vars(hb.stats))
+    ans = s.ask("Notes (did it circle? which side was tighter? throttle that moved it?): ", auto="mock")
+    return {"observation": ans, "final_throttle": thr,
+            "transitions": [vars(t) for t in sup.transitions]}
+
+
 # --------------------------------------------------------------------------- main
 def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -371,6 +447,8 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--stale-timeout", type=float, default=0.25)
     ap.add_argument("--profile", default=str(DEFAULT_PROFILE))
     ap.add_argument("--i-confirm-wheels-off-ground", action="store_true")
+    ap.add_argument("--i-confirm-safe-environment", action="store_true",
+                    help="floor tests only (circle): clear floor, owner present")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     d = sub.add_parser("diff")
@@ -403,6 +481,15 @@ def build_parser() -> argparse.ArgumentParser:
     v.add_argument("--max-throttle", type=float, default=0.3, help="normalized limit")
     v.add_argument("--deadman", type=float, default=0.6, help="s without a key -> throttle 0")
     v.set_defaults(func=cmd_drive)
+
+    c = sub.add_parser("circle")
+    c.add_argument("--side", choices=["left", "right", "both"], default="both")
+    c.add_argument("--throttle", type=float, default=0.4, help="normalized (profile: 0 = raw 128, 1 = raw 138)")
+    c.add_argument("--max-throttle", type=float, default=0.6, help="cap for +/- steps")
+    c.add_argument("--seconds", type=float, default=10.0, help="per side")
+    c.add_argument("--pause", type=float, default=3.0)
+    c.add_argument("--countdown", type=float, default=5.0)
+    c.set_defaults(func=cmd_circle)
     return ap
 
 
