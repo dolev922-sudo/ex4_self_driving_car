@@ -281,3 +281,20 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   Also fires briefly when the owner's foot occluded the camera (frame ~785).
 - Sim regression: class mat 2 clean laps (22.6 / 22.1 s); held-out 50: PP 94 % (unchanged),
   PID 88 % (was 86 %), MPC 76 % (was 68 %). Real closed-loop effect: UNKNOWN until the next run.
+
+## D-035 · 2026-12-21 · Accepted (owner asked for smoother driving) — Smooth speed, per-mat width, higher floor dead zone
+- Real run `recordings/races/20261221_200648_car` (white office mat): jerky, inconsistent speed.
+  Causes found: (1) speed was scaled linearly by the detector confidence (noisy 0.3-0.9) ->
+  throttle jumped; (2) BEV visual odometry on the recorded videos shows the car barely moves
+  below raw ~145 (median ~4 mm/s at raw 140, ~0.03-0.05 m/s at raw 147-151; noisy,
+  PROVISIONAL), so commands raw 134-148 were mostly crawl/stall; (3) the detector's width
+  range (0.10-0.20 m, class mat) does not fit this mat's lane (~0.09 m).
+- Changes: planned speed low-pass (`speed_tau_up_s` 0.5, `speed_tau_down_s` 0.15),
+  confidence factor floor 0.5 (`conf_speed_floor`), `live_server.py --road-width M`
+  (detector init M, range 0.7M-1.5M). Recommended for the office mat: `--road-width 0.09
+  --throttle-raw-max 170 --throttle-dead-zone 0.40` (moving commands raw ~148-154).
+- Offline replay (detector + controller on the recorded videos): run 194302 no lost frames
+  (was 103), run 200648 lost 245 (was 282, after the turn); moving throttle std 1.7-1.8 raw
+  (was 2.5-3.0).
+- Sim: class mat 2 clean laps (21.8 / 21.2 s); held-out 50: PP 92 % (was 94 %, one race),
+  PID 84 % (88 %), MPC 78 % (76 %). Real closed-loop effect: UNKNOWN until the next run.

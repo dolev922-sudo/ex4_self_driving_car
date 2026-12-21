@@ -56,6 +56,8 @@ def main() -> None:
     ap.add_argument("--max-throttle", type=float, default=None)
     ap.add_argument("--throttle-raw-max", type=int, default=None,
                     help="car: raw throttle byte at normalized 1.0 (default profile: 138; >138 untested)")
+    ap.add_argument("--road-width", type=float, default=None,
+                    help="width (m) the detector tracks: class mat road 0.14 (default); white office mat lane ~0.09")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
                     help="controller model: normalized throttle where the car starts to move (KI-38)")
     ap.add_argument("--controller", default="pure_pursuit")
@@ -77,13 +79,13 @@ def main() -> None:
               f"max-throttle cap = raw {plant.profile.throttle_raw(a.max_throttle if a.max_throttle is not None else 0.3)}")
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 0.3,
                             video_latency_estimate_s=a.latency, record=not a.no_record,
-                            throttle_dead_zone=a.throttle_dead_zone)
+                            throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width)
         session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller, controller_specs=load_specs(a.learned))
     else:
         plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
                             video_latency_estimate_s=a.latency, record=not a.no_record,
-                            throttle_dead_zone=a.throttle_dead_zone)
+                            throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width)
         session = LiveSession(plant, cfg, controller=a.controller, controller_specs=load_specs(a.learned))
     token = None
     if a.host not in ("127.0.0.1", "localhost", "::1"):

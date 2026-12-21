@@ -182,3 +182,17 @@ def test_gentle_turn_at_short_range_and_memory(name):
     c2.step(bend * zs ** 2, zs, 0.9, 0.0)
     c2.step(np.zeros(Z.size), Z, 0.9, 0.05)                     # long straight road visible
     assert c2._turn_dir == 0
+
+
+def test_speed_is_low_passed_and_confidence_has_a_floor():
+    """Real run 2026-12-21: noisy confidence made the throttle jump; speed is now smoothed."""
+    c = make_controller("pure_pursuit", params())
+    assert c._smooth_speed(0.0, 0.0) == 0.0
+    v = c._smooth_speed(0.4, 0.05)                         # step up: only part of the way
+    assert 0.0 < v < 0.4 * 0.2
+    v_dn = c._smooth_speed(0.0, 0.10)                      # step down reacts faster
+    assert v_dn < v
+    x0 = np.zeros(Z.size)
+    o_lo = make_controller("pure_pursuit", params()).step(x0, Z, 0.3, 0.0)
+    o_hi = make_controller("pure_pursuit", params()).step(x0, Z, 0.9, 0.0)
+    assert 0.5 * o_hi.v_ref <= o_lo.v_ref < o_hi.v_ref    # low confidence slows, never to ~0

@@ -34,6 +34,7 @@ class SessionConfig:
     max_frame_age_s: float = 0.5
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
+    road_width_m: float | None = None        # detector road/lane width for this mat (default 0.14, class mat)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
@@ -53,7 +54,7 @@ class LiveSession:
         self.slot = command_slot if command_slot is not None else LatestValue()
         self.supervisor = SafetySupervisor(self.slot, SafetyLimits(max_throttle=self.cfg.max_throttle,
                                                                    max_frame_age_s=self.cfg.max_frame_age_s))
-        self.detector = ClassicalLaneDetector(plant.camera, DetectorParams(work_width=640))
+        self.detector = ClassicalLaneDetector(plant.camera, self._det_params())
         self.perception = "classical"
         self._segmenter = None
         self.specs = controller_specs or {}
@@ -73,6 +74,12 @@ class LiveSession:
         self._last_frame_wall: float | None = None
 
     # ------------------------------------------------------------------ setup
+    def _det_params(self) -> DetectorParams:
+        w = self.cfg.road_width_m
+        if w is None:
+            return DetectorParams(work_width=640)
+        return DetectorParams(work_width=640, road_width_init_m=w, road_width_range_m=(0.7 * w, 1.5 * w))
+
     def controller_names(self) -> list[str]:
         """Classical controllers, plus ``learned`` when a learned spec with weights exists
         (M7; experimental - not the default, see KI-32)."""
@@ -154,7 +161,7 @@ class LiveSession:
         if self.supervisor.state == SafetyState.ARMED:
             raise RuntimeError("stop the car before switching perception")
         if mode == "classical":
-            det = ClassicalLaneDetector(self.plant.camera, DetectorParams(work_width=640))
+            det = ClassicalLaneDetector(self.plant.camera, self._det_params())
         else:
             if self._segmenter is None:
                 try:
@@ -165,7 +172,7 @@ class LiveSession:
                 if self._segmenter is None:
                     raise RuntimeError("no road model in models/road_unet (scripts/train_segmentation.py)")
             from racelab.perception.neural import NeuralLaneDetector
-            det = NeuralLaneDetector(self.plant.camera, self._segmenter, DetectorParams(work_width=640), mode=mode)
+            det = NeuralLaneDetector(self.plant.camera, self._segmenter, self._det_params(), mode=mode)
         with self._lock:
             self.detector = det
             self.perception = mode

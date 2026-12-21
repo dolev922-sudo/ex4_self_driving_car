@@ -77,6 +77,9 @@ class ControllerParams:
     a_brake: float = 1.5                 # ASSUMPTION (m/s²)
     latency_speed_k: float = 0.09        # v <= k / total latency (m); 0 = off
     conf_full_speed: float = 0.6
+    conf_speed_floor: float = 0.5        # speed factor at confidence 0 (was 0: noisy conf -> jerky speed)
+    speed_tau_up_s: float = 0.5          # low-pass on the planned speed (real run 2026-12-21: jerky)
+    speed_tau_down_s: float = 0.15       # slowing down reacts faster than speeding up
     # output shaping
     steer_rate_per_s: float = 6.0
     throttle_rate_per_s: float = 2.0
@@ -128,6 +131,8 @@ class PathController:
         self._turn_dir = 0          # -1 left / +1 right: far end of the last good path bends away
         self._corner_t0: float | None = None
         self._turn_t = -1e9
+        self._v_s: float | None = None
+        self._v_t: float | None = None
         self._reset_impl()
 
     def _reset_impl(self) -> None:
@@ -245,11 +250,23 @@ class PathController:
         x, z = x[ahead], z[ahead]
         v_now = self._v_at_time(t + p.actuator_latency_s)
         delta, kappa, target = self._steer(x, z, v_now, t)
-        v_ref = self._plan_speed(x, z, confidence if status == "ok" else 0.0, status)
+        v_ref = self._smooth_speed(self._plan_speed(x, z, confidence if status == "ok" else 0.0, status), t)
         cmd = Command(m.steering_for(delta), m.throttle_for(v_ref))
         out = self._shape(cmd, t)
         self._record(t, out)
         return ControlOutput(out, np.stack([x, z], 1), target, kappa, v_ref, status)
+
+    def _smooth_speed(self, v: float, t: float) -> float:
+        """First-order low-pass on the planned speed; separate up/down time constants."""
+        if self._v_s is None or self._v_t is None:
+            self._v_s, self._v_t = v, t
+            return v
+        dt = max(0.0, t - self._v_t)
+        tau = self.p.speed_tau_up_s if v > self._v_s else self.p.speed_tau_down_s
+        a = 1.0 if tau <= 0 else min(1.0, dt / tau)
+        self._v_s += a * (v - self._v_s)
+        self._v_t = t
+        return self._v_s
 
     def _record(self, t: float, cmd: Command) -> None:
         self._hist.append((t, cmd))
@@ -285,7 +302,8 @@ class PathController:
         if status == "hold":
             v *= p.hold_speed_factor
         else:
-            v *= min(1.0, confidence / p.conf_full_speed)
+            f = min(1.0, confidence / p.conf_full_speed)
+            v *= p.conf_speed_floor + (1.0 - p.conf_speed_floor) * f
         return max(0.0, v)
 
     def _shape(self, cmd: Command, t: float) -> Command:
