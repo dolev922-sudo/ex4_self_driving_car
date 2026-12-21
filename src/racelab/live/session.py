@@ -67,6 +67,7 @@ class LiveSession:
         self.jpeg: LatestValue[bytes] = LatestValue()
         self.telemetry: LatestValue[dict] = LatestValue()
         self._stop_evt = threading.Event()
+        self._reset_detector = threading.Event()
         self._thread = threading.Thread(target=self._run, name="live-control", daemon=True)
         self.loop_hz = 0.0
         self._last_frame_wall: float | None = None
@@ -115,6 +116,10 @@ class LiveSession:
         if self._last_frame_wall is None or now() - self._last_frame_wall > self.cfg.max_frame_age_s:
             raise RuntimeError("no recent camera frame - check the video stream before starting")
         self.controller.reset()
+        # Re-learn the road colour from the patch in front of the car at every Start: a model
+        # seeded earlier (e.g. while the car sat on the floor) otherwise never re-seeds,
+        # because the seed must agree with the old model (seen on the real car 2026-12-21).
+        self._reset_detector.set()
         self.supervisor.arm(authorized=True, reason="ui start")
 
     def disarm(self) -> None:
@@ -199,6 +204,9 @@ class LiveSession:
                 last_idx = obs.index
                 self._last_frame_wall = now()
                 t0 = time.perf_counter()
+                if self._reset_detector.is_set():
+                    self._reset_detector.clear()
+                    self.detector.reset()
                 est = self.detector.detect(obs.image)
                 t1 = time.perf_counter()
                 perc_ms = 1000 * (t1 - t0)

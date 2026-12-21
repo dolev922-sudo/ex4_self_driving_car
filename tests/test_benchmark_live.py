@@ -250,3 +250,15 @@ def test_car_plant_throttle_raw_max_override():
     for bad in (128, 201):
         with pytest.raises(ValueError):
             CarPlant(LatestValue(), source=object(), throttle_raw_max=bad)
+
+
+def test_start_relearns_road_colour(sim_session):
+    """A colour model learned off the road (e.g. floor) must not survive Start."""
+    import numpy as np
+    s = sim_session
+    wrong = np.array([5.0, 200.0, 5.0], np.float32)       # a colour the sim road never has
+    s.detector._mu, s.detector._cov = wrong.copy(), np.eye(3, dtype=np.float32)
+    s.arm()
+    assert wait_until(lambda: s.detector._mu is not None and not np.allclose(s.detector._mu, wrong))
+    assert wait_until(lambda: (s.telemetry.get() or {}).get("valid") in (1, True))
+    s.disarm()

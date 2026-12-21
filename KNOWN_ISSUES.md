@@ -182,3 +182,15 @@ See `PROJECT_STATUS.md §Questions`.
   instructor's forward value), so the controller has ~5 usable steps on the floor.
   `live_server.py --throttle-raw-max N` (car only, N <= 200) widens it; raw > 138 is
   untested on this car - test in Manual first.
+
+## KI-40 · 2026-12-21 · Fixed — Autonomous mode never moved: road colour model stuck from the floor
+- Real-car races `recordings/races/20261221_1923*_car` / `..._192416_car`: in Autonomous the
+  detector reported confidence 0 on every frame, so the controller held throttle 0. The colour
+  model had been seeded while the car sat on the office floor; a new seed only updates the
+  model if it agrees with the old one, so it never re-learned the white road.
+- Fix: the live session resets the detector at every Start (the car must stand on the road
+  when Start is pressed). Replaying the same videos with a fresh detector: 100 % valid
+  (`192357`), 85 % (`192416`).
+- Observed: this mat is a white road with black edges and a black dashed centre line; the
+  detector follows one lane (tracked width at the 0.10 m lower clamp). Whether the owner wants
+  lane or full-road driving is open.
