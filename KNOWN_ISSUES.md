@@ -194,3 +194,10 @@ See `PROJECT_STATUS.md §Questions`.
 - Observed: this mat is a white road with black edges and a black dashed centre line; the
   detector follows one lane (tracked width at the 0.10 m lower clamp). Whether the owner wants
   lane or full-road driving is open.
+- KI-38/KI-40 follow-up (2026-12-21, race `20261221_194302_car`, second mat, `baf28ec`): Autonomous
+  now drives (valid 86 %), but the speed planner held normalized 0.53 = raw ~140 (latency cap
+  ~0.28 m/s in the nominal model) and the owner reports "very slow". The car stopped before a
+  ~90 deg left turn: the row-scan path runs straight to the outer edge, steering stays ~0,
+  confidence drops to ~0.2 and the controller stops (corner mode needs a bent path end, which
+  the detector never produced). Next: wider raw range (`--throttle-raw-max 170
+  --throttle-dead-zone 0.15`), and a turn cue for sharp turns, tested offline on this video.
