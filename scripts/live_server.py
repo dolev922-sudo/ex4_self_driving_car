@@ -54,6 +54,8 @@ def main() -> None:
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
     ap.add_argument("--max-throttle", type=float, default=None)
+    ap.add_argument("--throttle-raw-max", type=int, default=None,
+                    help="car: raw throttle byte at normalized 1.0 (default profile: 138; >138 untested)")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
                     help="controller model: normalized throttle where the car starts to move (KI-38)")
     ap.add_argument("--controller", default="pure_pursuit")
@@ -70,7 +72,9 @@ def main() -> None:
         if input("Type CAR to connect to the real car (it starts DISARMED): ").strip() != "CAR":
             sys.exit("aborted")
         slot = LatestValue()
-        plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip)
+        plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip, throttle_raw_max=a.throttle_raw_max)
+        print(f"throttle: normalized 1.0 = raw {plant.profile.throttle(1.0)}, "
+              f"max-throttle cap = raw {plant.profile.throttle_raw(a.max_throttle if a.max_throttle is not None else 0.3)}")
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 0.3,
                             video_latency_estimate_s=a.latency, record=not a.no_record,
                             throttle_dead_zone=a.throttle_dead_zone)

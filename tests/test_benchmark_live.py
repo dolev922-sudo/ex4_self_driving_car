@@ -239,3 +239,14 @@ def test_live_session_throttle_dead_zone_override():
     assert m.throttle_for(10.0) == 1.0
     s2 = LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(max_throttle=1.0, realtime=False))
     assert s2.controller.p.model.throttle_dead_zone == 0.08
+
+
+def test_car_plant_throttle_raw_max_override():
+    """KI-38: the floor needs more than the instructor's raw 138; the range can be widened."""
+    p = CarPlant(LatestValue(), source=object(), throttle_raw_max=150)
+    assert p.profile.throttle(1.0) == 150 and p.profile.throttle_raw(0.0) == 128
+    assert p.profile.throttle_raw(0.5) == 139
+    assert CarPlant(LatestValue(), source=object()).profile.throttle(1.0) == 138
+    for bad in (128, 201):
+        with pytest.raises(ValueError):
+            CarPlant(LatestValue(), source=object(), throttle_raw_max=bad)

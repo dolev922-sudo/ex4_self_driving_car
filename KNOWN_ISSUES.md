@@ -176,3 +176,9 @@ See `PROJECT_STATUS.md §Questions`.
 - KI-38 follow-up (2026-12-21): `live_server.py --throttle-dead-zone X` overrides the controller model's dead
   zone for the live run (the simulator plant keeps 0.08, so a sim session with a large
   override drives too fast). First mat runs use 0.55 (floor: 0.4 barely moved, 0.6 slow).
+- KI-38 follow-up (2026-12-21): first autonomous mat runs (`recordings/races/20261221_191137_car`,
+  `..._191213_car`; dead zone 0.55, max throttle 0.8) commanded at most normalized 0.72 =
+  raw 135; owner: too slow to complete the track. The 0-1 range spans only raw 128-138 (the
+  instructor's forward value), so the controller has ~5 usable steps on the floor.
+  `live_server.py --throttle-raw-max N` (car only, N <= 200) widens it; raw > 138 is
+  untested on this car - test in Manual first.
