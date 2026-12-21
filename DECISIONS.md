@@ -330,3 +330,13 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   read-only whether `live/ch00_0` exists (results `recordings/latency/sweep_*.json`);
   (5) race telemetry now logs frame_age_ms, perception_ms, control_ms, loop_hz.
 - Not measured on the car yet (needs the owner offline run, KI-39).
+- Owner sweep 2026-12-21 21:07 (`recordings/latency/sweep_opencv_20261221_210710.json`, n = 15
+  each, glass-to-glass incl. ~1 monitor refresh): PyAV UDP 1 thread 185 ms median (p95 216;
+  ran first), PyAV TCP 1 thread 151 (199), PyAV UDP auto threads 146 (164), OpenCV 747 (790).
+  `live/ch00_0` does not exist (RTSP 4xx). With n = 15 the PyAV variants are not clearly
+  different (17/12: UDP 1 thread 148 ms, n = 30); PyAV stays the backend, defaults unchanged.
+  An earlier sweep at 21:02 got no frames (stream not up) - discarded.
+- First race with the change (`recordings/races/20261221_210832_car`): frame age at the
+  control step median 0.2 ms (p95 8 ms), perception 14.5 ms median live (3 ms offline: CPU
+  shared with decoding), control 1 ms, loop 28 Hz. The run still left the mat at an outer
+  edge (KI-41: perception, not latency).
