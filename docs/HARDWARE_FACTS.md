@@ -139,6 +139,30 @@ with H-STEER-1** (linear servo, offset neutral). The left lock sits at the instr
 clamp (≈ 60), not far below it. Profile end points updated to 64 / 200. Angles in
 degrees and the exact centre are still to be measured (M9).
 
+### 5.1 Overhead floor video — effective steering angle (2026-12-21) — PROVISIONAL
+
+Phone video from above, ruler for reference, 28 s, two constant-steer arcs.
+Method: per-frame tracking of the car body pose (OpenCV); scale from car length 65.6 mm;
+turning radius from a yaw-vs-arc-length regression (cross-checked with a circle fit and
+sub-intervals); effective steering angle = atan(WB / R_rear), WB = 41.6 mm. Body centre
+assumed 20.8 mm ahead of the rear axle (equal overhangs — ASSUMPTION).
+
+| Arc | Heading change | Path length | R_rear | Effective steering | Status |
+|---|---|---|---|---|---|
+| 1 (LEFT) | 27° | ~80–95 mm | ~0.19–0.22 m | ~11° (circle fit 14°) | PROVISIONAL |
+| 2 (RIGHT) | 53° | ~85–90 mm | ~0.07–0.09 m | ~25° (circle fit 30°) | PROVISIONAL |
+
+- Speed during the test ~7–12 mm/s (very low): tyre slip at racing speed is not represented.
+- Consistent with the earlier external wheel observation (−8° / +25°): right travel ≈ 2×
+  left. Supports H-STEER-1 (neutral offset / trim).
+- UNKNOWN: the raw steering bytes commanded in each arc and whether they were full lock.
+  Direction assumes front = headlight end and forward motion. Note: every floor `circle`
+  run logged on 2026-12-21 (`recordings/stand_tests/20261221_15*_circle.json`) commanded
+  raw 64 for LEFT and raw 200 for RIGHT (the profile ends); whether this video belongs to
+  one of those runs is not confirmed.
+- Next: repeat with known raw values (e.g. 64, 80, 100, 128, 160, 192, and below 64 for
+  left), one constant value per run, to build the asymmetric calibration map.
+
 Design consequence: steering mapping = monotone piecewise-curve
 `normalized ∈ [-1,1] → raw byte` with separate left/right branches, a dead-band and
 saturation, stored in a versioned calibration profile.
