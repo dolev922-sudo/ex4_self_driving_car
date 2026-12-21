@@ -13,6 +13,13 @@ camera ground frame, its confidence, the controller clock and an *estimated* fra
 4. speed planner - curvature-limited speed, braking distance, confidence and latency caps;
 5. normalized command mapping + rate limits.
 
+Tight corners (class mat, KI-37): the 32 mm-high camera loses the road in hairpins. If
+the last good path was bending away at its far end and the path is then lost, the
+controller enters *corner mode*: full lock towards that side at a crawl, for at most
+``corner_max_s``, until the road is seen again (status ``corner``). While such a turn is
+visible ahead, the speed is capped at ``corner_entry_mps`` so the car arrives slowly - what
+a driver does by hand.
+
 Nominal-model parameters are calibration values with a status, not constants.
 """
 
@@ -74,6 +81,13 @@ class ControllerParams:
     steer_rate_per_s: float = 6.0
     throttle_rate_per_s: float = 2.0
     history_s: float = 1.5
+    # tight-corner behaviour (KI-37)
+    corner_enable: bool = True
+    corner_heading_deg: float = 30.0     # far-end path heading that counts as a turn
+    corner_speed_mps: float = 0.12       # crawl speed at full lock
+    corner_max_s: float = 2.5            # then give up -> lost (stop)
+    corner_entry_vis_m: float = 0.25     # a turn ending within this distance ...
+    corner_entry_mps: float = 0.20       # ... caps the approach speed
 
 
 @dataclass(frozen=True)
@@ -110,6 +124,8 @@ class PathController:
         self._t_last: float | None = None
         self._v_hat = 0.0
         self._good: tuple[float, np.ndarray, np.ndarray] | None = None   # t, x, z (rear axle frame at t)
+        self._turn_dir = 0          # -1 left / +1 right: far end of the last good path bends away
+        self._corner_t0: float | None = None
         self._reset_impl()
 
     def _reset_impl(self) -> None:
@@ -189,11 +205,24 @@ class PathController:
         status = "ok"
         if confidence >= p.min_confidence and x.size >= 3:
             self._good = (t_cap, x, z)
+            self._turn_dir = self._far_turn(x, z)
+            self._corner_t0 = None
+        elif p.corner_enable and self._turn_dir != 0:
+            if self._corner_t0 is None:
+                self._corner_t0 = t
+            if t - self._corner_t0 <= p.corner_max_s:
+                cmd = Command(float(self._turn_dir), m.throttle_for(p.corner_speed_mps))
+                out = self._shape(cmd, t)
+                self._record(t, out)
+                return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
+            status = "lost"
         elif self._good is not None and t - self._good[0] - age <= p.hold_s:
             t_cap, x, z = self._good
             status = "hold"
         else:
             status = "lost"
+        if status == "lost" and self._corner_t0 is not None and p.corner_enable:
+            self._turn_dir = 0      # corner timed out: stop, no auto-resume of corner mode
         if status == "lost":
             out = self._shape(Command(self._last.steering, 0.0), t)
             self._record(t, out)
@@ -220,9 +249,23 @@ class PathController:
         while self._hist and self._hist[0][0] < t - self.p.history_s:
             self._hist.popleft()
 
+    def _far_turn(self, x: np.ndarray, z: np.ndarray) -> int:
+        """-1/+1 if the visible path is short (< ``corner_entry_vis_m``) and its far end heads
+        more than ``corner_heading_deg`` left/right; else 0."""
+        if x.size < 3 or float(np.hypot(x, z).max()) > self.p.corner_entry_vis_m:
+            return 0            # the road is visible far ahead: an ordinary curve, not a hairpin
+        a, b, c = fit_path(x, z)
+        zf = float(z.max())
+        head = math.degrees(math.atan(b + 2 * c * zf))
+        if abs(head) < self.p.corner_heading_deg:
+            return 0
+        return 1 if head > 0 else -1
+
     def _plan_speed(self, x: np.ndarray, z: np.ndarray, confidence: float, status: str) -> float:
         p = self.p
         v = p.v_cap_mps
+        if p.corner_enable and self._turn_dir != 0 and x.size and float(np.hypot(x, z).max()) < p.corner_entry_vis_m:
+            v = min(v, p.corner_entry_mps)
         lat = p.video_latency_s + p.actuator_latency_s
         if p.latency_speed_k > 0 and lat > 0:
             v = min(v, p.latency_speed_k / lat)

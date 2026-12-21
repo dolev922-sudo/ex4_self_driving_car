@@ -247,3 +247,12 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   the held-out benchmark is re-run (benchmark v2).
 - The frozen AI models (M6 U-Net works in image space and is unaffected; M7 learned
   controller uses metric features) are not retrained (D-030).
+
+## D-032 · 2026-12-21 · Accepted (owner) — Corner mode for hairpins the camera cannot see through
+- In the shared `PathController` pipeline (all controllers): if the last good path was
+  short (< 0.25 m visible) and bent > 30 deg at its far end, the approach speed is capped
+  (0.20 m/s), and when the path is then lost the car turns at full lock towards that side at
+  0.12 m/s for at most 2.5 s (status `corner`), then stops if the road is not seen again
+  (no automatic re-entry). This copies what the owner did by hand on the real mat.
+- Chosen over a map-based localisation of the known mat (KISS). Parameters are
+  ASSUMPTION values, picked on the nominal class mat run; not tuned.

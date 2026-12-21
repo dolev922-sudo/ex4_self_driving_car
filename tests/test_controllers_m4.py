@@ -110,3 +110,52 @@ def test_steering_mapping_uses_profile_full_scale_not_constant():
 def test_base_is_abstract():
     with pytest.raises(NotImplementedError):
         PathController(params()).step(np.zeros_like(Z), Z, 0.9, 0.0, 0.0)
+
+
+# ------------------------------------------------------------------ corner mode (KI-37)
+Z_SHORT = np.linspace(0.03, 0.16, 20)
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("side", [-1, 1])
+def test_lost_in_a_turn_enters_corner_mode_at_full_lock(name, side):
+    c = make_controller(name, params())
+    x = side * 6.0 * Z_SHORT ** 2               # path bends hard to one side at its far end
+    out = c.step(x, Z_SHORT, 0.9, 0.0)
+    assert out.status == "ok" and out.v_ref <= c.p.corner_entry_mps + 1e-9   # slow approach
+    t, out = 0.0, None
+    for _ in range(40):                          # road lost (camera sees only the kerb)
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+    assert out.status == "corner"
+    assert out.command.steering == pytest.approx(side, abs=1e-6)
+    assert 0 < out.command.throttle < 0.5
+    t += 0.05
+    out = c.step(np.zeros(Z.size), Z, 0.9, t)    # road seen again -> normal control
+    assert out.status == "ok"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_corner_mode_times_out_to_stop_without_auto_resume(name):
+    c = make_controller(name, params())
+    c.step(6.0 * Z_SHORT ** 2, Z_SHORT, 0.9, 0.0)
+    t, out = 0.0, None
+    while t < c.p.corner_max_s + 0.5:
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+    assert out.status == "lost" and out.command.throttle == 0.0
+    for _ in range(5):                           # still lost: stays stopped
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+        assert out.status == "lost" and out.command.throttle == 0.0
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_straight_path_lost_does_not_enter_corner_mode(name):
+    c = make_controller(name, params())
+    c.step(np.zeros(30), Z, 0.9, 0.0)
+    t, out = 0.0, None
+    for _ in range(20):
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+    assert out.status in ("hold", "lost") and out.status != "corner"

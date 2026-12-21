@@ -149,6 +149,10 @@ See `PROJECT_STATUS.md §Questions`.
   near the turn the 32 mm-high camera sees the outer kerb, and the continuation of the road
   is outside the view or only at the image edge, so the detector loses it; the turn starts
   too late.
+- Update 2026-12-21: corner mode added to the shared controller pipeline (D-032). Nominal
+  class mat in sim: 2 clean laps of ~25 s. Randomised class mat: success depends mostly on
+  the steering lock (13/21 races reach a lap at >= 26 deg, 3/75 at 20-23 deg) and on the
+  colours, so the real lock in degrees is now the key measurement.
 - Not a steering-lock problem alone. Needs a tight-corner behaviour (slow down when the
   visible road ends, turn at full lock towards the side where the road continues, re-acquire)
   or a map-based prior of the known mat. Steering angles in degrees are still unmeasured.

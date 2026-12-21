@@ -54,3 +54,23 @@ controllers leave the road in the first lap - the mat's tightest turns (R = 0.04
 0.061 m right on the centreline) are below the sim car's kinematic minimum (0.089 m at the
 PROVISIONAL 25 deg lock). Kinematically, R = 0.049 m needs ~40 deg of lock; a path that
 uses the full road width (R ~ 0.08 m, rough estimate) needs ~27 deg.
+
+### v2 + corner mode (2026-12-21, KI-37)
+Same tuned specs (`configs/controllers/*.json`), corner mode on (armed only when the
+visible path is < 0.25 m and bends > 30 deg at its far end). Sim only.
+
+Held-out procedural suite (`recordings/benchmark/20261221_150627/`):
+
+| controller | clean (no corner mode) | clean (corner mode) | laps / 60 s |
+|---|---|---|---|
+| pure_pursuit | 92 % | **94 %** | 3.54 |
+| pid | 80 % | 86 % | 4.26 |
+| mpc | 74 % | 68 % | 3.76 |
+
+Class mat, nominal car (25 deg lock, latency 0.15 s, default colours): Pure Pursuit 2 clean
+laps, 25.3 s and 25.5 s (before: departure in lap 1). Class mat, 50 randomised scenarios
+(`recordings/benchmark/20261221_150437/`): clean 8-12 % only. Over the 150 races, the
+steering lock dominates: races reaching >= 1 lap were 3/75 with min lock 20-23 deg, 9/54
+with 23-26 deg, 13/21 with 26-30 deg; random colours 6/81 vs default colours 19/69; latency
+0.08-0.30 s had little effect. (An earlier corner-mode variant without the visibility
+condition lowered the procedural results to 86 / 70 / 62 %.)
