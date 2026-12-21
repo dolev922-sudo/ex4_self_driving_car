@@ -34,29 +34,31 @@ from racelab.perception.camera import CameraModel
 @dataclass
 class DetectorParams:
     work_width: int = 960               # image resolution used for the IPM lookup
-    cell_m: float = 0.005               # ground grid resolution
-    x_half_m: float = 0.40
-    z_min_m: float = 0.04
-    z_max_m: float = 0.60
-    seed_z: tuple[float, float] = (0.045, 0.09)
-    seed_x_half_m: float = 0.025
+    cell_m: float = 0.00325             # ground grid resolution (x0.65 scale fix 2026-12-21, KI-36)
+    x_half_m: float = 0.26
+    z_min_m: float = 0.026
+    z_max_m: float = 0.39
+    seed_z: tuple[float, float] = (0.029, 0.059)
+    seed_x_half_m: float = 0.016
     blur_ksize: int = 5
     maha_threshold: float = 20.0        # squared Mahalanobis distance (3 dof)
     cov_reg: float = 6.0                # Lab units² added to the covariance diagonal
     model_alpha: float = 0.10
     seed_agree_min: float = 0.5
-    split_line_max_m: float = 0.03      # thin line inside the road that may be bridged (width-checked)
+    split_line_max_m: float = 0.02      # thin line inside the road that may be bridged (width-checked)
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
-    search_m: float = 0.04              # re-acquire window around the previous centre
+    search_m: float = 0.026              # re-acquire window around the previous centre
     max_misses: int = 6
-    road_width_init_m: float | None = 0.27   # PROVISIONAL: estimated from video BEV; owner to measure
+    road_width_init_m: float | None = 0.14   # VERIFIED-USER 0.12-0.16 m (ruler, 2026-12-21)
     width_tol: float = 0.45             # accept rows whose width is within ±45 % of prior
+    # plausible road width (owner measured 0.12-0.16 m, 2026-12-21) with margin; None = unbounded
+    road_width_range_m: tuple[float, float] | None = (0.10, 0.20)
     min_points: int = 8
     track_gain: float = 0.6
     min_valid_conf: float = 0.25        # below -> estimate flagged invalid (orange in overlay)
-    max_step_m: float = 0.012           # centre jump between 5 mm rows -> another road: stop
-    outlier_m: float = 0.02             # robust fit: residual beyond this is rejected
+    max_step_m: float = 0.0078          # centre jump between adjacent rows -> another road: stop
+    outlier_m: float = 0.013             # robust fit: residual beyond this is rejected
     ridge_quadratic: float = 0.5        # penalty on the (normalized) quadratic term
 
 
@@ -317,6 +319,9 @@ class ClassicalLaneDetector:
         if len(widths) >= 5:
             wm = float(np.median(widths))
             self._width = wm if self._width is None else 0.9 * self._width + 0.1 * wm
+            if p.road_width_range_m is not None:
+                # known road width: the tracker must not drift onto one lane or a merged area
+                self._width = float(np.clip(self._width, *p.road_width_range_m))
         return pts, lefts, rights, wts, both, rows_seen
 
     def _merge_split_road(self, row: np.ndarray, vrow: np.ndarray, li: int, ri: int) -> tuple[int, int]:

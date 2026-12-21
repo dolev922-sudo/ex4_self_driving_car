@@ -11,7 +11,7 @@
 | M6 Perception AI | 🧊 frozen by owner (D-030); delivered, synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
 | M7 Driving AI | 🧊 frozen by owner (D-030); delivered, learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
 | M8 Web application | ✅ delivered — **awaiting owner approval**; Playwright smoke tests pass on desktop + phone (sim); not yet tried on a real phone or with the real car | 2026-12-18 |
-| M9–M10 | ⬜ not started — **next focus: physical laps on the mat with classical perception + PID/MPC** | |
+| M9–M10 | 🟨 M9 started 2026-12-21: real-scale fix (road 0.12-0.16 m measured, D-031), re-tune + benchmark v2 (Pure Pursuit 92 % clean, sim); class mat infeasible in sim at the real scale → **owner measuring steering lock / hairpin on the real mat** | 2026-12-21 |
 
 ## M8 summary (2026-12-18, local session)
 

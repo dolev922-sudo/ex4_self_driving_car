@@ -57,6 +57,7 @@ plausibility check only, not a measurement.
 | Road width of the mat, edge to edge (whole road, both lanes): **0.12–0.16 m** (width varies along the mat); 0.14 m used as nominal. The owner's track videos were recorded on this same mat | | VERIFIED-USER (ruler + owner statement, 2026-12-21) |
 | Road width read by the current camera model on those videos: median 0.219 m (p10-p90 0.187-0.249) and 0.210 m (0.168-0.268); every 3rd frame with confidence > 0.6 (n = 164 / 169) → model ground scale is ~0.65x too large (0.56-0.74 over the 0.12-0.16 m range) | | VERIFIED-CODE (2026-12-21) |
 | The car used in the owner's videos may not be the owner's car; its steering may be stronger | | VERIFIED-USER (owner statement, 2026-12-21) |
+| Camera model **effective height 0.0209 m** (ground scale x0.6527 = 0.14 / 0.2145) replaces 0.032 m in `configs/camera/xk6401_provisional.json`; lens height 32 mm stays the physical measurement. After the change the detector reads 0.127 m / 0.123 m median road width on the two videos (valid 87.1 % / 88.0 %) | | CALIBRATED (from the measured road width, 2026-12-21); residual cause open (KI-36) |
 | Track recordings (owner): 1920×1080 H.264, avg 25 FPS, VFR (Δt σ ≈ 16.6 ms, 5–122 ms) | | VERIFIED-CODE (decoded 2026-12-16) |
 | Intrinsics, distortion, pitch/roll/yaw | — | UNKNOWN |
 | Camera-to-display latency ≈ 1.06 s with instructor code | | PROVISIONAL (stopwatch) |

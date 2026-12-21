@@ -232,3 +232,18 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Optional, cheap: the ~40 owner-labelled real frames (KI-30) may still be used to settle
   the M6 real-frame metric. AI work is reopened only if the classical stack fails on the
   real car in M9.
+
+## D-031 · 2026-12-21 · Accepted (owner) — Real metric scale: road 0.14 m, camera ground scale from it
+- The owner measured the whole road at 0.12-0.16 m on the same mat as the videos; the
+  camera model read ~0.215 m. The camera model keeps its angular part (equidistant 120 deg,
+  horizon 0.555 H) and takes an *effective* height of 0.0209 m, which rescales every ground
+  distance by 0.6527 and leaves the image mapping (and so the simulator's look) unchanged.
+- Everything metric follows the real scale: detector grid and windows (x0.65), road-width
+  prior 0.14 m with the tracked width clamped to 0.10-0.20 m (without the clamp the tracker
+  could lock onto one lane of ~0.07 m on one video), generated tracks (road 0.14 m, box
+  1.2 x 0.8 m, min radius 0.15 m), benchmark road width 0.12-0.16 m, class mat 0.14 m,
+  tuning ranges for preview/lookahead (x0.65).
+- Benchmark v1 numbers (M4/M7) were at the wrong scale; the controllers are re-tuned and
+  the held-out benchmark is re-run (benchmark v2).
+- The frozen AI models (M6 U-Net works in image space and is unaffected; M7 learned
+  controller uses metric features) are not retrained (D-030).

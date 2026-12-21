@@ -134,3 +134,7 @@ See `PROJECT_STATUS.md §Questions`.
   tuned at the old scale; fixing it means re-tuning and re-running the benchmark (M9).
 - The car in the owner's videos may have had stronger steering than the owner's car, so
   the hairpins are not proof that the owner's car can make them.
+- Fixed 2026-12-21 (D-031): effective camera height 0.0209 m, all metric parameters rescaled,
+  controllers re-tuned, benchmark v2 (PP 92 %, PID 80 %, MPC 74 % clean, sim). Still open:
+  the physical cause of the scale error, and the class mat at 0.14 m, where all three
+  controllers leave the road in lap 1 in sim (turns tighter than the car's assumed lock).

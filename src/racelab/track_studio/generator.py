@@ -32,7 +32,7 @@ FAMILIES = ("fourier", "blob", "fillet")
 class StudioGenParams:
     family: str = "fillet"
     difficulty: float = 0.5            # 0 = gentle, 1 = tight and complex
-    width: float = 0.27                # PROVISIONAL class-mat estimate (m)
+    width: float = 0.14                # VERIFIED-USER class-mat road width (m)
     size: tuple[float, float] = (1.6, 1.1)   # centreline bounding box (m)
     clockwise: bool = False            # driving direction (fixed per track)
     random_style: bool = False

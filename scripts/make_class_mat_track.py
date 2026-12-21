@@ -5,11 +5,11 @@ The centreline was measured by eye on that photo (372 x 522 px crop) as straight
 arcs and two Bezier blends, then scaled by the road width. Provenance and status:
 
 * shape / topology / driving direction (chevrons on the mat): traced, VERIFIED by overlay;
-* scale: road width 48 px on the photo = 0.27 m (PROVISIONAL class-mat estimate, owner to
-  measure) -> every length and radius scales with that number;
+* scale: road width 48 px on the photo = 0.14 m (owner measured 0.12-0.16 m on 2026-12-21; the
+  earlier 0.27 m video estimate was wrong, KI-36) -> every length and radius scales with that number;
 * the photo has slight perspective (keystone, ~5 %), not corrected.
 
-    python scripts/make_class_mat_track.py [--road-width 0.27]
+    python scripts/make_class_mat_track.py [--road-width 0.14]
 """
 
 from __future__ import annotations
@@ -70,7 +70,7 @@ for s in segs:
 P = np.array(P[:-1])
 
 
-def build(road_width_m: float = 0.27) -> TrackSpec:
+def build(road_width_m: float = 0.14) -> TrackSpec:
     mpp = road_width_m / ROAD_WIDTH_PX
     pts = P[::-1].copy()                                  # driving direction
     i0 = int(np.argmin(np.hypot(pts[:, 0] - START_PX[0], pts[:, 1] - START_PX[1])))
@@ -87,7 +87,7 @@ def build(road_width_m: float = 0.27) -> TrackSpec:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    ap.add_argument("--road-width", type=float, default=0.27, help="real road width (m)")
+    ap.add_argument("--road-width", type=float, default=0.14, help="real road width (m)")
     ap.add_argument("--out", default=str(ROOT / "tracks" / "class_mat.json"))
     a = ap.parse_args()
     spec = build(a.road_width)

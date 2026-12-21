@@ -15,7 +15,7 @@ component with a large hole). Steps:
    hole-boundary point, smoothed and resampled; road width in px = median of the
    boundary distances;
 4. scale to metres: ``metres_per_px`` if known, else ``road_width_m`` / width_px, else the
-   PROVISIONAL class road width (0.27 m) - recorded as an ASSUMPTION in ``source``.
+   measured class-mat road width (0.14 m) - recorded as an ASSUMPTION in ``source``.
 
 A perspective photo must be rectified first (not done here). The result is a
 :class:`TrackSpec` the editor can refine.
@@ -30,7 +30,7 @@ import numpy as np
 
 from racelab.track_studio.spec import TrackSpec, signed_area
 
-DEFAULT_ROAD_WIDTH_M = 0.27   # PROVISIONAL class-mat estimate (HARDWARE_FACTS)
+DEFAULT_ROAD_WIDTH_M = 0.14   # VERIFIED-USER class-mat road width 0.12-0.16 m (HARDWARE_FACTS)
 
 
 class ImportError_(ValueError):
@@ -186,7 +186,7 @@ def import_image(img_bgr: np.ndarray, road_width_m: float | None = None, metres_
         wm = road_width_m if road_width_m is not None else DEFAULT_ROAD_WIDTH_M
         mpp_work = wm / width_px
         scale_source = ("given road width" if road_width_m is not None
-                        else f"ASSUMPTION: road width {DEFAULT_ROAD_WIDTH_M} m (PROVISIONAL)")
+                        else f"ASSUMPTION: class-mat road width {DEFAULT_ROAD_WIDTH_M} m (owner measured 0.12-0.16 m)")
     width_m = width_px * mpp_work
 
     world = np.stack([centre[:, 0] * mpp_work, -centre[:, 1] * mpp_work], axis=1)  # image y down -> Y up

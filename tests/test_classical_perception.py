@@ -7,7 +7,8 @@ from racelab.perception.camera import CameraModel
 from racelab.perception.classical import ClassicalLaneDetector, DetectorParams, robust_quadratic_fit
 from synth import render
 
-CAM = CameraModel(0.032, 120.0, 0.555, model="equidistant")
+CAM = CameraModel(0.0209, 120.0, 0.555, model="equidistant")   # effective height (KI-36)
+W = 0.14                                                         # measured road width
 
 COLOURS = {   # (road, ground, line, centre line) — RGB
     "dark_road_white_lines": ((60, 60, 60), (40, 140, 40), (255, 255, 255), (255, 255, 255)),
@@ -33,30 +34,30 @@ def run(frames, params=None):
 
 
 @pytest.mark.parametrize("name", list(COLOURS))
-@pytest.mark.parametrize("offset", [-0.04, 0.0, 0.05])
+@pytest.mark.parametrize("offset", [-0.026, 0.0, 0.033])
 def test_centre_offset_recovered_for_any_colours(name, offset):
     road, ground, line, cl = COLOURS[name]
     frames = [render(CAM, offset_m=offset, road=road, ground=ground, line=line, center_line=cl, seed=i)
               for i in range(5)]
     est, det = run(frames)
     assert est.valid, f"conf={est.confidence}"
-    assert abs(centre_at(est, 0.25) - offset) < 0.02
-    assert abs(det._width - 0.27) < 0.03          # road width learned from both edges
+    assert abs(centre_at(est, 0.16) - offset) < 0.013
+    assert abs(det._width - W) < 0.02             # road width learned from both edges
 
 
 def test_heading_recovered():
     yaw = np.radians(10)  # road turns right relative to the car
     frames = [render(CAM, heading_rad=yaw, seed=i) for i in range(5)]
     est, _ = run(frames)
-    x1, x2 = centre_at(est, 0.15), centre_at(est, 0.35)
-    assert abs(np.arctan2(x2 - x1, 0.2) - yaw) < np.radians(4)
+    x1, x2 = centre_at(est, 0.10), centre_at(est, 0.23)
+    assert abs(np.arctan2(x2 - x1, 0.13) - yaw) < np.radians(4)
 
 
 def test_dashed_centreline_does_not_split_the_road():
     """D-010: whole road width is the lane; the dashed centre line lies inside it."""
-    frames = [render(CAM, offset_m=0.0, dash_len=0.02, dash_gap=0.02, seed=i) for i in range(4)]
+    frames = [render(CAM, offset_m=0.0, dash_len=0.013, dash_gap=0.013, seed=i) for i in range(4)]
     est, det = run(frames)
-    assert abs(det._width - 0.27) < 0.03
+    assert abs(det._width - W) < 0.02
 
 
 def test_no_road_gives_low_confidence():

@@ -195,11 +195,11 @@ def _resample_closed(c: np.ndarray, ds: float) -> np.ndarray:
 
 @dataclass
 class GeneratorParams:
-    width: float = 0.27                 # PROVISIONAL (class mat estimate)
-    size: tuple[float, float] = (1.6, 1.1)   # bounding box of the centreline (m)
+    width: float = 0.14                 # VERIFIED-USER road width 0.12-0.16 m (2026-12-21)
+    size: tuple[float, float] = (1.2, 0.8)   # bounding box of the centreline (m); class mat ~1.06 x 0.66
     harmonics: int = 5
     amplitude: float = 0.35
-    min_radius: float = 0.22            # feasibility: > car min turning radius (~0.11 m) + margin
+    min_radius: float = 0.15            # feasibility: > car min turning radius (~0.09-0.12 m) + margin
     min_clearance_factor: float = 1.6   # centreline-to-centreline distance / width
 
 
@@ -232,7 +232,7 @@ def generate(seed: int, params: GeneratorParams | None = None, style: TrackStyle
     raise RuntimeError(f"no feasible track for seed {seed} after {max_tries} tries")
 
 
-def oval(length: float = 1.4, radius: float = 0.35, width: float = 0.27,
+def oval(length: float = 0.9, radius: float = 0.25, width: float = 0.14,
          style: TrackStyle | None = None) -> Track:
     """Stadium track (two straights + two semicircles), CCW, starting mid-straight."""
     st = length - 2 * radius

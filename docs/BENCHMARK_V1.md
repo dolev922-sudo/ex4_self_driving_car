@@ -35,3 +35,22 @@ success; wins on laps/60 s). **M4 exit target ≥ 95 % clean races: not met — 
   finished 4/4 with compensation and 2/4 without.
 - Zero safety faults and 0.03 % perception+control deadline misses (> 50 ms) under a
   16-process load.
+
+## Benchmark v2 at the real scale (2026-12-21, D-031)
+Same suite design and ranking policy, after the scale fix (road 0.12-0.16 m, camera
+effective height 0.0209 m, tracks 1.2 x 0.8 m, min radius 0.15 m). Re-tuned: 24 candidates x
+16 tuning scenarios per controller; held-out: 50 scenarios (seeds 10000-10049). Sim only.
+Raw output: `recordings/benchmark/20261221_141835/` (not in git). Wall time 1085 s.
+
+| rank | controller | safety viol. | clean races | first-lap success | valid laps / 60 s | mean best lap (s) |
+|---|---|---|---|---|---|---|
+| 1 | pure_pursuit | 0 | 92.0 % | 96.0 % | 3.50 | 14.76 |
+| 2 | pid | 0 | 80.0 % | 94.0 % | 4.20 | 11.41 |
+| 3 | mpc | 0 | 74.0 % | 84.0 % | 3.88 | 10.67 |
+
+All failures are departures. The v1 numbers (PID/MPC 94 %) were measured at the wrong
+scale and are superseded. Class mat at 0.14 m (latency 0.15 s, 2 laps): all three
+controllers leave the road in the first lap - the mat's tightest turns (R = 0.049 m left,
+0.061 m right on the centreline) are below the sim car's kinematic minimum (0.089 m at the
+PROVISIONAL 25 deg lock). Kinematically, R = 0.049 m needs ~40 deg of lock; a path that
+uses the full road width (R ~ 0.08 m, rough estimate) needs ~27 deg.

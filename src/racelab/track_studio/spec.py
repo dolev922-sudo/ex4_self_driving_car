@@ -72,7 +72,7 @@ def _style_from_dict(d: dict) -> TrackStyle:
 @dataclass
 class TrackSpec:
     control_points: np.ndarray                    # (N,2), closed loop, order = driving direction
-    width: float = 0.27                           # PROVISIONAL class-mat estimate (m)
+    width: float = 0.14                           # VERIFIED-USER class-mat road width (m)
     name: str = "track"
     style: TrackStyle = field(default_factory=TrackStyle)
     source: dict = field(default_factory=lambda: {"kind": "editor"})
