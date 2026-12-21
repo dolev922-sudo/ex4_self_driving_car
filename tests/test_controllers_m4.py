@@ -196,3 +196,11 @@ def test_speed_is_low_passed_and_confidence_has_a_floor():
     o_lo = make_controller("pure_pursuit", params()).step(x0, Z, 0.3, 0.0)
     o_hi = make_controller("pure_pursuit", params()).step(x0, Z, 0.9, 0.0)
     assert 0.5 * o_hi.v_ref <= o_lo.v_ref < o_hi.v_ref    # low confidence slows, never to ~0
+
+
+def test_short_visible_road_slows_the_car():
+    """Real runs 2026-12-21: the car reached turns too fast; a short visible road caps speed."""
+    p_long = make_controller("pure_pursuit", params())._plan_speed(np.zeros(Z.size), Z, 0.9, "ok")
+    zs = np.linspace(0.03, 0.09, 15)
+    p_short = make_controller("pure_pursuit", params())._plan_speed(np.zeros(zs.size), zs, 0.9, "ok")
+    assert p_short < p_long

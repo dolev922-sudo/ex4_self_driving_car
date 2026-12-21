@@ -262,3 +262,14 @@ def test_start_relearns_road_colour(sim_session):
     assert wait_until(lambda: s.detector._mu is not None and not np.allclose(s.detector._mu, wrong))
     assert wait_until(lambda: (s.telemetry.get() or {}).get("valid") in (1, True))
     s.disarm()
+
+
+def test_live_session_controller_overrides():
+    s = LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(max_throttle=1.0, realtime=False, road_width_m=0.065,
+                                  controller_overrides={"corner_entry_mps": 0.06}))
+    assert s.controller.p.corner_entry_mps == 0.06
+    assert s.detector.p.road_width_init_m == 0.065
+    with pytest.raises(ValueError):
+        LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(realtime=False, controller_overrides={"no_such": 1.0}))

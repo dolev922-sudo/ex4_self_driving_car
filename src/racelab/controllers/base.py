@@ -80,6 +80,8 @@ class ControllerParams:
     conf_speed_floor: float = 0.5        # speed factor at confidence 0 (was 0: noisy conf -> jerky speed)
     speed_tau_up_s: float = 0.5          # low-pass on the planned speed (real run 2026-12-21: jerky)
     speed_tau_down_s: float = 0.15       # slowing down reacts faster than speeding up
+    vis_speed_k: float = 1.5             # v <= k * (visible path length - vis_margin_m): slow
+    vis_margin_m: float = 0.04           # down when the road ahead gets short (turn coming)
     # output shaping
     steer_rate_per_s: float = 6.0
     throttle_rate_per_s: float = 2.0
@@ -295,6 +297,8 @@ class PathController:
             v = min(v, p.latency_speed_k / lat)
         kap = np.abs(_poly_curvature(x, z))
         dist = np.hypot(x, z)
+        if p.vis_speed_k > 0 and dist.size:
+            v = min(v, max(p.corner_entry_mps, p.vis_speed_k * (float(dist.max()) - p.vis_margin_m)))
         v_curve = np.sqrt(p.a_lat_max / np.maximum(kap, 1e-6))
         # reach the curve speed at each point with a_brake from now
         v_allow = np.sqrt(v_curve ** 2 + 2 * p.a_brake * np.maximum(0.0, dist - 0.05))

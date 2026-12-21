@@ -48,6 +48,7 @@ class DetectorParams:
     split_line_max_m: float = 0.02      # thin line inside the road that may be bridged (width-checked)
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
+    dash_bridge_m: float = 0.0          # join dashed lines along the travel direction (0 = off)
     search_m: float = 0.026              # re-acquire window around the previous centre
     max_misses: int = 6
     road_width_init_m: float | None = 0.14   # VERIFIED-USER 0.12-0.16 m (ruler, 2026-12-21)
@@ -172,6 +173,13 @@ class ClassicalLaneDetector:
         if kc >= 2:
             mask = cv2.morphologyEx(mask, cv2.MORPH_CLOSE, np.ones((kc | 1, kc | 1), np.uint8))
         mask = _fill_row_gaps(mask, int(round(p.marking_max_m / p.cell_m)))
+        kb = int(round(p.dash_bridge_m / p.cell_m))
+        if kb >= 2:
+            # dashed centre line -> continuous line: close the non-road cells along z only, so
+            # every row of a lane is bounded on both sides (real office mat, 2026-12-21)
+            dark = ((mask == 0) & valid).astype(np.uint8)
+            dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((kb | 1, 1), np.uint8))
+            mask = (mask & (1 - dark)).astype(np.uint8)
         mask = _fill_enclosed(mask, valid)
         mask &= valid.astype(np.uint8)
         seed_frac = float(mask[zi0:zi1, xi0:xi1][seed_valid].mean()) if seed_valid.any() else 0.0

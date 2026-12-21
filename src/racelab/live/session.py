@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
@@ -35,6 +35,7 @@ class SessionConfig:
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
     road_width_m: float | None = None        # detector road/lane width for this mat (default 0.14, class mat)
+    controller_overrides: dict = field(default_factory=dict)  # ControllerParams fields (live tuning)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
@@ -93,6 +94,10 @@ class LiveSession:
         spec = self.specs.get(name, {})
         cp = ControllerParams(**spec.get("params", {}))
         cp.video_latency_s = self.cfg.video_latency_estimate_s
+        for k, v in self.cfg.controller_overrides.items():
+            if not hasattr(cp, k) or k == "model":
+                raise ValueError(f"unknown controller parameter: {k}")
+            setattr(cp, k, type(getattr(cp, k))(v))
         cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
         if self.cfg.throttle_dead_zone is not None:
             cp.model.throttle_dead_zone = float(self.cfg.throttle_dead_zone)

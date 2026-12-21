@@ -298,3 +298,22 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   (was 2.5-3.0).
 - Sim: class mat 2 clean laps (21.8 / 21.2 s); held-out 50: PP 92 % (was 94 %, one race),
   PID 84 % (88 %), MPC 78 % (76 %). Real closed-loop effect: UNKNOWN until the next run.
+
+## D-036 · 2026-12-21 · Accepted (owner: misses turns, wrong road edges, too fast into turns)
+- Real run `recordings/races/20261221_202238_car` + replays of the earlier runs. Findings:
+  (1) on the white office mat the detector tracks the **whole road** between the two solid
+  black lines and drives on the dashed centre line; in camera-model units that road is only
+  ~0.055-0.075 m wide (not 0.09 / 0.14), so `--road-width 0.09` clamped it and it jumped
+  between edges. The model scale was calibrated on the class-mat videos (another camera
+  pose?); on this car it may be ~1.5-2x off - UNKNOWN until a measured road width.
+  (2) Approach speeds 0.12-0.2 m/s in the nominal model all mapped to raw ~148-151, i.e.
+  no real slowdown before turns.
+- Changes: speed cap from the visible road length (`vis_speed_k` 1.5/s x (length - 0.04 m),
+  floor `corner_entry_mps`), `live_server.py --param NAME=VALUE` for ControllerParams.
+  Recommended for the office mat: `--road-width 0.065 --throttle-raw-max 170
+  --throttle-dead-zone 0.40 --param corner_entry_mps=0.06 --param corner_speed_mps=0.08`.
+- Offline replay (detector + controller): run 200648 lost frames 245 -> 2, corner mode turns
+  right only (correct side); run 194302 no lost frames; commanded raw 146-154.
+- Sim: class mat 2 clean laps (23.0 / 22.2 s); held-out 50: PP **98 %** (92 %), PID 86 %
+  (84 %), MPC 82 % (78 %). Real closed-loop effect: UNKNOWN until the next run.
+- Tried and rejected: closing dashed lines along z (`dash_bridge_m`, kept, default off) - no gain.
