@@ -127,3 +127,10 @@ See `PROJECT_STATUS.md §Questions`.
   feasibility check fails. The real steering angles in degrees (still unmeasured) decide
   whether the car can take the hairpins at all, possibly only by using the full road width.
 - Sim results on the class mat recorded before 2026-12-21 (M5/M7) are at the old 0.27 m scale.
+- Update 2026-12-21: same mat confirmed by the owner. On both videos the model reads a
+  median road width of 0.21-0.22 m, so the camera model's ground scale must shrink by ~0.65
+  (lens height 32 mm → ~21 mm effective, or an equivalent FOV/pitch correction). Every
+  metric parameter of the detector, the controllers, the generator and the benchmark was
+  tuned at the old scale; fixing it means re-tuning and re-running the benchmark (M9).
+- The car in the owner's videos may have had stronger steering than the owner's car, so
+  the hairpins are not proof that the owner's car can make them.

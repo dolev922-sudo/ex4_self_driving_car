@@ -54,7 +54,9 @@ plausibility check only, not a measurement.
 | Horizon at 0.555·H on a straight road (vanishing point, video 2026110811251900 frame 707) | | PROVISIONAL (measured on video 2026-12-16) |
 | Equidistant (fisheye) 120° model fits better than pinhole (bird's-eye render comparison) | | PROVISIONAL |
 | Road width of the class mat ≈ 0.25–0.28 m (two edge lines in one image row / BEV) | | SUPERSEDED — contradicts the owner's measurement below (KI-36) |
-| Road width of the mat, edge to edge (whole road, both lanes): **0.12–0.16 m** (width varies along the mat); 0.14 m used as nominal | | VERIFIED-USER (ruler, 2026-12-21) |
+| Road width of the mat, edge to edge (whole road, both lanes): **0.12–0.16 m** (width varies along the mat); 0.14 m used as nominal. The owner's track videos were recorded on this same mat | | VERIFIED-USER (ruler + owner statement, 2026-12-21) |
+| Road width read by the current camera model on those videos: median 0.219 m (p10-p90 0.187-0.249) and 0.210 m (0.168-0.268); every 3rd frame with confidence > 0.6 (n = 164 / 169) → model ground scale is ~0.65x too large (0.56-0.74 over the 0.12-0.16 m range) | | VERIFIED-CODE (2026-12-21) |
+| The car used in the owner's videos may not be the owner's car; its steering may be stronger | | VERIFIED-USER (owner statement, 2026-12-21) |
 | Track recordings (owner): 1920×1080 H.264, avg 25 FPS, VFR (Δt σ ≈ 16.6 ms, 5–122 ms) | | VERIFIED-CODE (decoded 2026-12-16) |
 | Intrinsics, distortion, pitch/roll/yaw | — | UNKNOWN |
 | Camera-to-display latency ≈ 1.06 s with instructor code | | PROVISIONAL (stopwatch) |
