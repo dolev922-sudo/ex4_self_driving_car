@@ -214,3 +214,11 @@ See `PROJECT_STATUS.md §Questions`.
 - Next: owner records a slow **manual** lap of the whole track (Live page, Manual mode; the
   race recorder saves video + telemetry) so perception can be developed offline on every
   turn; a line-based boundary model (dark lines as road edges) is the likely fix.
+- 2026-12-21 (D-038, partly addressed, not yet tested on the car): race `20261221_210832_car`
+  showed a second cause - a black edge line entering the seed patch widened the colour model
+  (L variance x9) and the floor became "road" (mask 75 % of the BEV). Mitigation, opt-in per
+  mat (`--det-param seed_inlier_update=1`): when < 90 % of the seed patch matches, the model
+  updates only from the matching pixels. Defaults unchanged because it lowered the sim
+  class-mat robustness (see D-038). The owner declined the manual lap; validation is on the
+  recorded races + class videos + sim. Still open: a boundary model that treats solid lines as
+  walls without cutting roads that have a solid centre line.

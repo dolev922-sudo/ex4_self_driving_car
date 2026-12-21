@@ -57,5 +57,5 @@ docs, commits, UI in English.
 - `python scripts/train_driving.py [--expert mpc]` — M7 learned controller (BC/DAgger → PPO) → models/driving/.
 - `python scripts/benchmark.py --no-tune --controllers pid,mpc --learned models/driving/<f>.npz` — fair M7 comparison.
 - Scripts that use multiprocessing must run from a file (Windows spawn), not from stdin.
-- `python scripts/live_server.py --sim [--track-file F] [--learned M.npz]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks, Label); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Real car: `--car --i-confirm-safe-environment` only with owner approval.
+- `python scripts/live_server.py --sim [--track-file F] [--learned M.npz]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks, Label); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Per-mat tuning: `--road-width`, `--param` (controller), `--det-param` (detector). Real car: `--car --i-confirm-safe-environment` only with owner approval.
 - `python -m pytest -q -m e2e` — M8 Playwright smoke tests (installed Chrome/Edge, desktop + phone).

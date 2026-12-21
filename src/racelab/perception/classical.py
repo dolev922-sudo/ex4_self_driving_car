@@ -45,10 +45,15 @@ class DetectorParams:
     cov_reg: float = 6.0                # Lab units² added to the covariance diagonal
     model_alpha: float = 0.10
     seed_agree_min: float = 0.5
+    seed_inlier_update: bool = False    # mats where lines/floor enter the seed patch (office mat,
+                                        # KI-41): update only from pixels that already match
+    seed_clean_min: float = 0.9         # ... when the seed agreement is below this
     split_line_max_m: float = 0.02      # thin line inside the road that may be bridged (width-checked)
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
     dash_bridge_m: float = 0.0          # join dashed lines along the travel direction (0 = off)
+    seed_component: bool = False        # keep only road cells connected to the patch in front of
+                                        # the car: solid lines / kerbs act as walls (KI-41)
     search_m: float = 0.026              # re-acquire window around the previous centre
     max_misses: int = 6
     road_width_init_m: float | None = 0.14   # VERIFIED-USER 0.12-0.16 m (ruler, 2026-12-21)
@@ -125,9 +130,17 @@ class ClassicalLaneDetector:
         if self._mu is None:
             self._mu, self._cov = mu, cov
             return True
-        agree = float((self._maha(seed_px, self._mu, self._cov) < p.maha_threshold).mean())
+        inl = self._maha(seed_px, self._mu, self._cov) < p.maha_threshold
+        agree = float(inl.mean())
         if agree < p.seed_agree_min:
             return False
+        if p.seed_inlier_update and agree < p.seed_clean_min and inl.sum() >= 20:
+            # update from the pixels that look like the road already: a line or the floor
+            # entering the seed patch must not widen the model (real run 2026-12-21: a black
+            # edge line in the patch blew the L variance up 9x and the floor became "road")
+            px = inl_px = seed_px[inl]
+            mu = inl_px.mean(axis=0)
+            cov = np.cov(inl_px.T) + np.eye(3) * p.cov_reg
         a = p.model_alpha
         self._mu = (1 - a) * self._mu + a * mu
         self._cov = (1 - a) * self._cov + a * cov
@@ -182,6 +195,8 @@ class ClassicalLaneDetector:
             mask = (mask & (1 - dark)).astype(np.uint8)
         mask = _fill_enclosed(mask, valid)
         mask &= valid.astype(np.uint8)
+        if p.seed_component:
+            mask = _seed_component(mask, zi0, zi1, xi0, xi1)
         seed_frac = float(mask[zi0:zi1, xi0:xi1][seed_valid].mean()) if seed_valid.any() else 0.0
 
         pts, lefts, rights, wts, both, rows_seen = self._scan(mask, valid)
@@ -454,6 +469,25 @@ def _fill_row_gaps(mask: np.ndarray, max_gap: int) -> np.ndarray:
             if starts[j] - e <= max_gap:
                 out[zi, e:starts[j]] = 1
     return out
+
+
+def _seed_component(mask: np.ndarray, zi0: int, zi1: int, xi0: int, xi1: int) -> np.ndarray:
+    """Road cells 4-connected to the seed patch in front of the car.
+
+    Same-coloured areas that are separated from the car's road by a solid line (the white
+    margin outside an edge line, a neighbouring road, the floor beyond the mat edge) are
+    dropped. Dashed lines do not separate (their gaps connect), so the whole road stays.
+    If the seed patch holds no road cell, the mask is returned unchanged.
+    """
+    n, lab = cv2.connectedComponents(mask, connectivity=4)
+    if n <= 2:
+        return mask
+    seed = lab[zi0:zi1, xi0:xi1]
+    ids, counts = np.unique(seed[seed > 0], return_counts=True)
+    if ids.size == 0:
+        return mask
+    keep = ids[counts >= max(1, int(0.1 * counts.max()))]
+    return np.isin(lab, keep).astype(np.uint8)
 
 
 def _fill_enclosed(mask: np.ndarray, valid: np.ndarray) -> np.ndarray:

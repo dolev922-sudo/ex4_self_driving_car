@@ -36,6 +36,7 @@ class SessionConfig:
     throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
     road_width_m: float | None = None        # detector road/lane width for this mat (default 0.14, class mat)
     controller_overrides: dict = field(default_factory=dict)  # ControllerParams fields (live tuning)
+    detector_overrides: dict = field(default_factory=dict)    # DetectorParams scalar fields (per mat)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
@@ -77,9 +78,14 @@ class LiveSession:
     # ------------------------------------------------------------------ setup
     def _det_params(self) -> DetectorParams:
         w = self.cfg.road_width_m
-        if w is None:
-            return DetectorParams(work_width=640)
-        return DetectorParams(work_width=640, road_width_init_m=w, road_width_range_m=(0.7 * w, 1.5 * w))
+        dp = DetectorParams(work_width=640) if w is None else DetectorParams(
+            work_width=640, road_width_init_m=w, road_width_range_m=(0.7 * w, 1.5 * w))
+        for k, v in self.cfg.detector_overrides.items():
+            cur = getattr(dp, k, None)
+            if not isinstance(cur, (bool, int, float)):
+                raise ValueError(f"unknown or non-scalar detector parameter: {k}")
+            setattr(dp, k, type(cur)(v))
+        return dp
 
     def controller_names(self) -> list[str]:
         """Classical controllers, plus ``learned`` when a learned spec with weights exists

@@ -340,3 +340,20 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   control step median 0.2 ms (p95 8 ms), perception 14.5 ms median live (3 ms offline: CPU
   shared with decoding), control 1 ms, loop 28 Hz. The run still left the mat at an outer
   edge (KI-41: perception, not latency).
+
+## D-038 · 2026-12-21 · Accepted (owner: line-bounded detection) — Seed-patch fixes, opt-in per mat
+- Cause found in race `20261221_210832_car`: a black edge line inside the seed patch widened the
+  colour model (L variance x9) and the floor became road (75 % of the BEV) -> left the mat.
+- Tried, measured (offline A/B on 5 office races + 2 class videos; sim held-out 50 + class mat
+  over 8 noise seeds):
+  1. **Seed-connected mask** (`seed_component`, lines as walls): floods on class videos
+     26-34 % -> 6-7 % of frames, but held-out PP 98 -> 86 % - sim tracks with a *solid*
+     centre line keep only half the road. Unsafe for unknown tracks -> **off** (param kept).
+  2. **Inlier-only colour update** (`seed_inlier_update`, below 90 % seed agreement): office
+     race 204111 jitter p90 16.6 -> 5.9 mm, floods 9 -> 1 %, at the failure point of 210832 it
+     keeps steering right (replay 0.34 vs logged -0.30). Class mat in sim: 3/8 vs 5/8 clean
+     (both versions fragile there) -> **opt-in** for the office mat.
+  3. Colour re-learn after N rejected seeds: fixed one sim case but learnt floor/hands on real
+     races (floods 17-25 %) for every N tried (15-60) -> **rejected**.
+- New `live_server.py --det-param NAME=VALUE` (scalar DetectorParams fields).
+- Not yet tested on the car.

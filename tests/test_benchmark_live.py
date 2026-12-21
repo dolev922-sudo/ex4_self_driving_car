@@ -273,3 +273,14 @@ def test_live_session_controller_overrides():
     with pytest.raises(ValueError):
         LiveSession(SimPlant(seed=1, oval_track=True),
                     SessionConfig(realtime=False, controller_overrides={"no_such": 1.0}))
+
+
+def test_live_session_detector_overrides():
+    s = LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(realtime=False, detector_overrides={"seed_inlier_update": 1.0,
+                                                                      "maha_threshold": 16.0}))
+    assert s.detector.p.seed_inlier_update is True
+    assert s.detector.p.maha_threshold == 16.0
+    for bad in ({"no_such": 1.0}, {"road_width_range_m": 1.0}):
+        with pytest.raises(ValueError):
+            LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, detector_overrides=bad))

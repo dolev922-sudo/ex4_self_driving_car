@@ -74,3 +74,37 @@ def test_robust_fit_rejects_outliers():
     fn, z_far = robust_quadratic_fit(np.stack([x, z], 1), np.ones_like(z), 0.5, 0.02)
     assert abs(fn(np.array([0.3]))[0] - (0.02 + 0.03)) < 0.005
     assert z_far < z[50]
+
+
+def test_seed_component_drops_same_colour_area_behind_a_solid_line():
+    """KI-41: white margin beyond a black edge line is not road (lines are walls)."""
+    from racelab.perception.classical import _seed_component
+    m = np.zeros((40, 60), np.uint8)
+    m[:, 20:35] = 1          # the car's road
+    m[:, 37:60] = 1          # same colour outside a 2-cell solid line
+    for z in range(0, 40, 8):
+        m[z:z + 4, 27] = 0   # dashed centre line: its gaps keep the road in one piece
+    out = _seed_component(m, 0, 5, 24, 31)
+    assert out[:, 20:35].sum() == m[:, 20:35].sum()
+    assert out[:, 37:].sum() == 0
+
+
+def test_seed_component_keeps_mask_when_seed_patch_is_empty():
+    from racelab.perception.classical import _seed_component
+    m = np.zeros((20, 20), np.uint8)
+    m[:, 12:] = 1
+    m[:, :8] = 1
+    assert np.array_equal(_seed_component(m, 0, 4, 9, 11), m)
+
+
+def test_line_in_seed_patch_does_not_widen_the_colour_model():
+    """Real run 2026-12-21: a dark line entering the seed patch blew the L variance up."""
+    det = ClassicalLaneDetector(CAM, DetectorParams(seed_inlier_update=True))
+    rng = np.random.default_rng(0)
+    road = np.column_stack([rng.normal(188, 3, 400), rng.normal(127, 1, 400), rng.normal(129, 1, 400)])
+    assert det._update_model(road)
+    var0 = det._cov[0, 0]
+    line = np.column_stack([rng.normal(40, 5, 200), rng.normal(127, 1, 200), rng.normal(129, 1, 200)])
+    for _ in range(10):
+        det._update_model(np.vstack([road, line]))
+    assert det._cov[0, 0] < 2 * var0
