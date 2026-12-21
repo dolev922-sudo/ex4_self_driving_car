@@ -268,3 +268,16 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   `work_width = 960` and the BEV remap only samples rays below the horizon. Before the
   switch to ~320 px, check on both real videos that the far road (~0.3 m ahead) keeps
   enough pixels; the IPM cell size is 3.25 mm.
+
+## D-034 · 2026-12-21 · Accepted (owner asked for it) — Corner trigger tuned on the first real run
+- Real race `recordings/races/20261221_194302_car` (second mat): before a ~90 deg right turn
+  the visible path was ~0.09 m long and bent only ~7-13 deg at its far end, so D-032's 30 deg
+  threshold never armed corner mode and the car stopped.
+- New defaults (`ControllerParams`): `corner_heading_deg` 30 -> 8, `corner_entry_vis_m`
+  stays 0.25 (0.12 broke the sim class mat), new `corner_memory_s` 0.5 (a detected turn
+  survives frames that miss the bend), `corner_max_s` 2.5 -> 4.0 (the real crawl is slow).
+- Offline replay of that video through detector + controller: right-turn cue from frame 761,
+  never left; at the loss (frame 1320) the controller enters corner mode at full right lock.
+  Also fires briefly when the owner's foot occluded the camera (frame ~785).
+- Sim regression: class mat 2 clean laps (22.6 / 22.1 s); held-out 50: PP 94 % (unchanged),
+  PID 88 % (was 86 %), MPC 76 % (was 68 %). Real closed-loop effect: UNKNOWN until the next run.

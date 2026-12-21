@@ -159,3 +159,26 @@ def test_straight_path_lost_does_not_enter_corner_mode(name):
         t += 0.05
         out = c.step(np.array([]), np.array([]), 0.0, t)
     assert out.status in ("hold", "lost") and out.status != "corner"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_gentle_turn_at_short_range_and_memory(name):
+    """Real run 2026-12-21: before a 90-deg turn the visible path was short (~0.09 m) and bent
+    only ~8-13 deg. That must arm corner mode, and a frame that misses the bend must not
+    forget it (corner_memory_s)."""
+    c = make_controller(name, params())
+    zs = np.linspace(0.03, 0.09, 15)
+    bend = math.tan(math.radians(14.0)) / (2 * zs.max())       # far-end heading ~14 deg right
+    c.step(bend * zs ** 2, zs, 0.9, 0.0)
+    assert c._turn_dir == 1
+    c.step(np.zeros(zs.size), zs, 0.9, 0.05)                    # one frame without the bend
+    assert c._turn_dir == 1
+    t, out = 0.05, None
+    for _ in range(10):
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+    assert out.status == "corner" and out.command.steering == pytest.approx(1.0, abs=1e-6)
+    c2 = make_controller(name, params())
+    c2.step(bend * zs ** 2, zs, 0.9, 0.0)
+    c2.step(np.zeros(Z.size), Z, 0.9, 0.05)                     # long straight road visible
+    assert c2._turn_dir == 0

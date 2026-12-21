@@ -83,9 +83,10 @@ class ControllerParams:
     history_s: float = 1.5
     # tight-corner behaviour (KI-37)
     corner_enable: bool = True
-    corner_heading_deg: float = 30.0     # far-end path heading that counts as a turn
+    corner_heading_deg: float = 8.0      # far-end path heading that counts as a turn (real run 2026-12-21: ~7-13 deg; sim hairpins larger)
+    corner_memory_s: float = 0.5         # keep a detected turn this long through frames that miss it
     corner_speed_mps: float = 0.12       # crawl speed at full lock
-    corner_max_s: float = 2.5            # then give up -> lost (stop)
+    corner_max_s: float = 4.0            # then give up -> lost (stop)
     corner_entry_vis_m: float = 0.25     # a turn ending within this distance ...
     corner_entry_mps: float = 0.20       # ... caps the approach speed
 
@@ -126,6 +127,7 @@ class PathController:
         self._good: tuple[float, np.ndarray, np.ndarray] | None = None   # t, x, z (rear axle frame at t)
         self._turn_dir = 0          # -1 left / +1 right: far end of the last good path bends away
         self._corner_t0: float | None = None
+        self._turn_t = -1e9
         self._reset_impl()
 
     def _reset_impl(self) -> None:
@@ -205,7 +207,12 @@ class PathController:
         status = "ok"
         if confidence >= p.min_confidence and x.size >= 3:
             self._good = (t_cap, x, z)
-            self._turn_dir = self._far_turn(x, z)
+            d = self._far_turn(x, z)
+            if d != 0:
+                self._turn_dir, self._turn_t = d, t
+            elif (float(np.hypot(x, z).max()) >= p.corner_entry_vis_m
+                  or t - self._turn_t > p.corner_memory_s):
+                self._turn_dir = 0
             self._corner_t0 = None
         elif p.corner_enable and self._turn_dir != 0:
             if self._corner_t0 is None:
