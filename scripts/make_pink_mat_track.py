@@ -8,14 +8,13 @@ How (all from the photo, no hand-picked track points):
    up the photo = first turn right, as in the real runs);
 3. each point moved to the midpoint between the two edge lines along the normal (the
    hand-drawn dashes are a few mm off centre); smoothed; road width = median line distance;
-4. scale: car length 65.6 mm (VERIFIED-USER) = its length in the photo (``--car-px``);
-5. **model units**: the simulator runs in the camera model's units, which read real
-   distances x ``--model-scale`` (0.73: pink road 8.1 cm in the camera model vs 11.2 cm
-   in the photo, 2026-12-22, PROVISIONAL). This keeps the live controller parameters valid.
+4. scale: the tape-measured road width (``--road-width-m``); the car length is a cross-check.
+5. **SI metres** (recovery R1): the camera now uses the measured lens height, so the simulator
+   and the live system share real units (the earlier 0.73 camera-model scale is withdrawn).
 6. the photo itself (cropped to the mat + floor margin, no people) is the world texture,
    so lines, dashes and the sign look like the real mat.
 
-    python scripts/make_pink_mat_track.py <photo> [--car-px 72.3] [--model-scale 0.73]
+    python scripts/make_pink_mat_track.py <photo> [--road-width-m 0.1185]
 """
 
 from __future__ import annotations
@@ -142,8 +141,9 @@ def main() -> None:
     ap.add_argument("--car-box", type=int, nargs=4, default=(460, 1284, 505, 1374),
                     help="x0 y0 x1 y1 of the car in the photo: painted out of the texture (the simulated "
                          "camera would otherwise see it as a dark blob on the road)")
-    ap.add_argument("--model-scale", type=float, default=0.73,
-                    help="camera-model distance / real distance (PROVISIONAL 0.73, 2026-12-22)")
+    ap.add_argument("--road-width-m", type=float, default=0.1185,
+                    help="tape-measured road width (VERIFIED-USER 0.113-0.124 m, nominal 0.1185) = the traced "
+                         "line-to-line width in the photo -> metres per pixel (0 = use the car length instead)")
     ap.add_argument("--out", default=str(ROOT / "tracks" / "pink_mat.json"))
     ap.add_argument("--colour-ref", nargs="*", default=[],
                     help="real car videos (original.mp4): match the texture's mat/line colours and the "
@@ -160,8 +160,10 @@ def main() -> None:
     c0 = _smooth_closed(_resample(P.astype(float), 400), 3)
     mids, ws = centre_between_lines(c0, line)
     cent_px = _smooth_closed(_resample(mids, 400), 5)
-    real_m_per_px = CAR_LENGTH_M / a.car_px
-    res = real_m_per_px * a.model_scale            # model metres per photo pixel
+    width_px = float(np.nanmedian(ws))
+    car_m_per_px = CAR_LENGTH_M / a.car_px
+    real_m_per_px = a.road_width_m / width_px if a.road_width_m > 0 else car_m_per_px
+    res = real_m_per_px                            # SI metres per photo pixel
     # texture: the mat plus a floor margin (no people in the crop)
     pad = 60
     x0p, y0p = max(0, mx - pad), max(0, my - pad)
@@ -185,7 +187,6 @@ def main() -> None:
     # world coords (model units, y up), origin at the texture's top-left
     hpx = tex.shape[0]
     cw = np.stack([(cent_px[:, 0] - x0p) * res, (hpx - (cent_px[:, 1] - y0p)) * res], 1)
-    width_px = float(np.nanmedian(ws))
     step = max(1, int(round(len(cw) / (np.hypot(*np.diff(cw, axis=0).T).sum() / 0.02))))
     off_mat = mat[y0p:y1p, x0p:x1p] == 0                  # floor margin of the (matched) texture
     floor = tuple(int(v) for v in np.median(tex[off_mat], 0)[::-1])
@@ -193,17 +194,18 @@ def main() -> None:
                        edge_line=(25, 25, 25), centre_line=(25, 25, 25), kerb_min_curv=1e9)
     spec = TrackSpec(cw[::step], width_px * res, "pink_mat", style, source={
         "kind": "photo-trace", "photo": Path(a.photo).name, "script": "scripts/make_pink_mat_track.py",
-        "scale": f"car {a.car_px} px = {CAR_LENGTH_M} m (VERIFIED-USER length); real {real_m_per_px*1000:.3f} mm/px",
-        "model_scale": f"{a.model_scale} (camera-model / real, PROVISIONAL 2026-12-22)",
-        "road_width_real_m": round(width_px * real_m_per_px, 4),
+        "scale": (f"road {width_px:.1f} px = {a.road_width_m} m (VERIFIED-USER tape, 0.113-0.124)"
+                  if a.road_width_m > 0 else f"car {a.car_px} px = {CAR_LENGTH_M} m")
+                 + f"; {real_m_per_px*1000:.3f} mm/px; car-length check {car_m_per_px*1000:.3f} mm/px",
+        "road_width_m": round(width_px * real_m_per_px, 4),
         "texture": {"file": tex_name, "x0": 0.0, "y1": round(hpx * res, 6), "res": res,
                     **({"sky_top": backdrop[0], "sky_bottom": backdrop[1]} if backdrop else {}),
                     "colour_ref": [Path(v).parent.name for v in a.colour_ref]}},
-        notes="Pink office mat, autonomous runs 2026-12-22. Units = camera-model metres.")
+        notes="Pink office mat, autonomous runs 2026-12-22. SI metres (recovery R1).")
     spec.save(out)
     tr = spec.to_track()
-    print(f"saved {out} + {tex_name}: length {tr.length:.2f} model m ({tr.length / a.model_scale:.2f} real m), "
-          f"width {spec.width:.4f} model m ({width_px * real_m_per_px * 100:.1f} cm real), "
+    print(f"saved {out} + {tex_name}: length {tr.length:.2f} m, width {spec.width:.4f} m "
+          f"(car-length scale would give {width_px * car_m_per_px:.4f} m), "
           f"{len(P)}/{len(d)} dashes, widths found {np.isfinite(ws).mean():.0%}")
 
 

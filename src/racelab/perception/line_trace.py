@@ -27,7 +27,7 @@ import numpy as np
 
 @dataclass
 class TraceParams:
-    seed_z: tuple[float, float] = (0.06, 0.10)    # near-range boundary points that seed a line
+    seed_z: tuple[float, float] = (0.09187, 0.1531)    # near-range boundary points that seed a line
                                       # (the seam: the near-range fit is reliable up to here)
     seed_min_points: int = 3
     seed_search_px: int = 14          # find the dark line this far from the projected boundary
@@ -45,26 +45,26 @@ class TraceParams:
     back_px: float = 1.5              # a step may move down the image at most this much
     max_steps: int = 250
     junction_ratio: float = 2.5       # dark run this much wider than usual: another line joins
-    stop_z_m: float = 0.55            # stop where the line is this far (lines converge)
+    stop_z_m: float = 0.8421            # stop where the line is this far (lines converge)
     tangent_win: int = 3              # points each side used for the ground tangent
-    resample_m: float = 0.005
+    resample_m: float = 0.007656
     agree_frac: float = 0.35          # centre paths from two lines agree within this * width
     agree_grow: float = 0.2           # ... plus this * arc length (depth error grows with range)
-    single_max_m: float = 0.15        # one line only: trust it over this arc length
-    min_line_m: float = 0.03          # traced lines shorter than this are not used
-    single_min_line_m: float = 0.06   # a line used alone must be at least this long
-    extend_max_m: float = 0.08        # both traced: longer one may continue this far alone
-    min_path_m: float = 0.04          # shorter traced paths are ignored
+    single_max_m: float = 0.2297        # one line only: trust it over this arc length
+    min_line_m: float = 0.04593          # traced lines shorter than this are not used
+    single_min_line_m: float = 0.09187   # a line used alone must be at least this long
+    extend_max_m: float = 0.1225        # both traced: longer one may continue this far alone
+    min_path_m: float = 0.06124          # shorter traced paths are ignored
     turn_deg: float = 45.0            # heading change along the path that counts as sharp
     max_turn_deg: float = 95.0        # the path is cut where it has turned this much (beyond,
                                       # depth near the horizon is too coarse to follow a hairpin)
-    cont_m: float = 0.03              # continuity: the first part of a traced line ...
+    cont_m: float = 0.04593              # continuity: the first part of a traced line ...
     edge_cont_deg: float = 35.0       # ... keeps the direction of its near-range boundary
     dash_cont_deg: float = 60.0       # ... or of the near-range path (dashed line)
     offset_tol_frac: float = 0.5      # seam: traced line within this * width of its boundary
     edge_off_frac: tuple[float, float] = (0.2, 1.3)   # edge line to path, * width
     dash_off_frac: float = 0.7        # dashed line to path, * width
-    max_seam_ahead_m: float = 0.06    # a traced line may start at most this far beyond the seam
+    max_seam_ahead_m: float = 0.09187    # a traced line may start at most this far beyond the seam
 
 
 @dataclass
@@ -441,8 +441,8 @@ def trace_mid_range(image_bgr: np.ndarray, cam, road_L: float, road_sd: float,
         lengths[side] = _arc(xz)
         why[side] = f"ok {_arc(xz):.2f} m"
     # --- dashed centre line, seeded where the near path ends (it follows the dashes)
-    u, v = cam.ground_to_image(np.array([near_end[0], near_end[0] - 0.03 * near_heading[0]]),
-                               np.array([near_end[1], near_end[1] - 0.03 * near_heading[1]]), W, H)
+    u, v = cam.ground_to_image(np.array([near_end[0], near_end[0] - 0.046 * near_heading[0]]),
+                               np.array([near_end[1], near_end[1] - 0.046 * near_heading[1]]), W, H)
     if np.all(np.isfinite(u)) and np.all(np.isfinite(v)) and v[0] < v[1]:
         # the nearest dash to the seam; start along the dash itself (its long axis), not along
         # the near-range path, which is straight even where the road already bends

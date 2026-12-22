@@ -238,7 +238,7 @@ See `PROJECT_STATUS.md §Questions`.
 - Owner check: mechanical steering trim / servo horn position (hypothesis H-STEER-1).
 
 
-## KI-44 · 2026-12-22 · Open — Camera model reads ~0.73 of real distances
+## KI-44 · 2026-12-22 · Resolved (D-048) — Camera model reads ~0.73 of real distances
 - Pink mat road: 11.2 cm line-to-line in the photo (scale from the car length), 8.1 cm in the
   camera model. The class-mat calibration (D-0xx, road 0.14 m) set the effective camera height.
 - All live parameters are tuned in these model units, so the pink simulator runs in model units
@@ -250,3 +250,14 @@ See `PROJECT_STATUS.md §Questions`.
 - With the browser Live page open, perception took 33–41 ms p50 (p95 136–209 ms, loop 18 Hz);
   closed: 15–20 ms p50 (32 Hz). The MJPEG overlay encoding competes with the detector
   (same process). For autonomous runs keep the page closed or lower its frame rate.
+
+## KI-46 · 2026-12-22 · Open — Class mat width vs camera height
+- With the measured lens height (0.032 m) the class-mat videos read a road ~0.21 m wide; the owner
+  reported 0.12–0.16 m ("the whole road"). The 2026-12-21 calibration forced 0.14 m by lowering the
+  camera to 0.0209 m, which made the pink mat read 0.072 m against 0.113–0.124 m taped.
+- Open: what the class measurement covered, or a lens-model error. Needs a checkerboard / floor-marker
+  calibration (KI-36) or a re-measure of the class mat.
+
+## KI-47 · 2026-12-22 · Open — Auto-width estimate drifts during a lap
+- Manual lap `20261222_213446_car`, SI: 0.109 m on the start straight, 0.13–0.14 in the first
+  turns, 0.077 m on later straights. The running width estimate is not held to the start measurement.

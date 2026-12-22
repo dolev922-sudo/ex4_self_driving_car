@@ -44,32 +44,36 @@ class VehicleParams:
     })
 
 
-def xk6401_measured(model_scale: float = 0.73) -> VehicleParams:
-    """The real car on the pink mat (2026-12-22), in camera-model units (lengths x model_scale).
+def xk6401_measured(left_lock_deg: float = 18.0) -> VehicleParams:
+    """The real car on the pink mat (2026-12-22), SI units (recovery R1).
 
-    From the owner's manual laps (``recordings/races/20261222_213446_car``), the mat photo
-    (lap 2.78 m real) and the autonomous runs, all with ``--throttle-raw-max 170`` and steering
-    centre raw 108. PROVISIONAL: yaw rates from image shift, speeds from dash motion and lap time.
+    Sources: overhead floor video with a ruler (HARDWARE_FACTS 5.1), the owner's manual laps
+    (``recordings/races/20261222_213446_car``, lap 2.96 m in 19.7 s) and the autonomous runs, all
+    with ``--throttle-raw-max 170`` and steering centre raw 108. Yaw rates are image angles (do
+    not depend on the camera height); speeds from dash motion were re-scaled to the measured lens
+    height (x1.531). PROVISIONAL throughout.
+
+    ``left_lock_deg``: the two left-lock estimates disagree - overhead low-speed arcs R_rear
+    0.19-0.22 m give ~12 deg, the pink-mat yaw-rate ratio (37 vs 56 deg/s, same runs) gives
+    ~18 deg. Feasibility checks should use both (KI-43).
     """
-    k = model_scale
     return VehicleParams(
-        wheelbase=0.0416 * k, length=0.0656 * k, width=0.0316 * k, rear_overhang=0.012 * k,
-        # right: low-speed overhead arcs R_rear 7-9 cm -> ~27 deg (the manual U-turns, ~41 deg/s
-        # at lock and throttle 0.5, fit). Left: the pink-mat yaw rates at lock (37 vs 56 deg/s
-        # right, same runs) -> tan ratio 0.66 -> ~18 deg (overhead left arcs suggested ~12)
-        steer_full_left_deg=18.0, steer_full_right_deg=27.0,
-        steer_offset_deg=0.0,                                   # centre raw 108: drives straight
-        v_max=1.06,                                             # model m/s at throttle 1 (raw 170), extrapolated
-        throttle_dead_zone=0.40,                                # moves at 0.44 on a straight (live runs)
-        throttle_dead_zone_lock=0.47,                           # stalled at 0.46 at lock once, crawls at 0.5
-        understeer=30.0 / (k * k),                              # real K ~30 s^2/m^2: right R ~8 cm slow, ~14 cm at speed
+        wheelbase=0.0416, length=0.0656, width=0.0316, rear_overhang=0.012,
+        # right: overhead arcs R_rear 0.07-0.09 m at crawl -> ~27 deg; the manual U-turns
+        # (~41 deg/s at lock, throttle 0.5) fit with the understeer below
+        steer_full_left_deg=left_lock_deg, steer_full_right_deg=27.0,
+        steer_offset_deg=0.0,                 # centre raw 108 drives straight
+        v_max=1.54,                           # linear fit through ~0.18 m/s at throttle 0.47; valid <~0.55 only
+        throttle_dead_zone=0.40,              # moves at 0.44 on a straight (live runs)
+        throttle_dead_zone_lock=0.47,         # stalled at 0.46 at full lock once, moves at 0.5
+        understeer=30.0,                      # s^2/m^2: right R ~0.08 m crawling, ~0.15 m at ~0.18 m/s
         actuator_latency=0.03,
         status={
-            "geometry": "VERIFIED-USER, scaled to model units",
-            "steer_full_*_deg": "PROVISIONAL: low-speed overhead arcs; U-turn yaw rate ~41 deg/s fits",
-            "v_max/dead zones": "PROVISIONAL: dash-motion speed (0.10-0.14 model m/s at 0.44-0.5), stall at 0.46 at lock",
-            "understeer": "PROVISIONAL: low-speed overhead video R vs racing-speed R",
-            "model_scale": "PROVISIONAL 0.73 (pink road 8.1 cm in the camera model vs 11.2 cm photo)",
+            "geometry": "VERIFIED-USER",
+            "steer_full_right_deg": "PROVISIONAL: overhead arcs; U-turn yaw rate fits",
+            "steer_full_left_deg": "UNKNOWN between ~12 (overhead arcs) and ~18 (yaw-rate ratio)",
+            "v_max/dead zones": "PROVISIONAL: dash-motion speed 0.15-0.21 m/s at 0.44-0.5, stall at 0.46 at lock",
+            "understeer": "PROVISIONAL: crawl vs racing-speed turn radius",
         })
 
 

@@ -15,7 +15,7 @@ from racelab.simulation.runner import run_episode
 from racelab.simulation.track import oval
 
 ROOT = Path(__file__).resolve().parents[1]
-CAM = CameraModel(0.0209, 120.0, 0.555, camera_ahead_of_rear_axle_m=0.037)   # effective height (KI-36)
+CAM = CameraModel(0.032, 120.0, 0.555, camera_ahead_of_rear_axle_m=0.037)   # measured lens height (recovery R1)
 
 
 def test_render_shapes_and_horizon():

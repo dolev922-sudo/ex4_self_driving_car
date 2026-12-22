@@ -40,19 +40,19 @@ class DashParams:
                                          # faint solid line stays one long blob (not "dashes")
     min_px: int = 5
     max_px: int = 3000
-    z_range: tuple[float, float] = (0.025, 0.45)
-    len_m: tuple[float, float] = (0.008, 0.055)
-    max_width_m: float = 0.016
+    z_range: tuple[float, float] = (0.03828, 0.689)
+    len_m: tuple[float, float] = (0.01225, 0.08421)
+    max_width_m: float = 0.0245
     min_aspect: float = 1.6
-    max_start_z: float = 0.16            # the first dash must be this close
-    max_start_x: float = 0.045           # ... and this far to the side at most (no history;
-                                         # the next road's centre line is ~0.08 away)
-    track_x_tol: float = 0.03            # with history: within this of the previous line
-    link_m: tuple[float, float] = (0.012, 0.095)
+    max_start_z: float = 0.245            # the first dash must be this close
+    max_start_x: float = 0.0689           # ... and this far to the side at most (no history;
+                                         # the next road's centre line is ~0.12 away)
+    track_x_tol: float = 0.04593            # with history: within this of the previous line
+    link_m: tuple[float, float] = (0.01837, 0.1455)
     max_bend_deg: float = 50.0
     max_axis_deg: float = 40.0
     max_dashes: int = 12
-    extend_m: float = 0.04
+    extend_m: float = 0.06124
     turn_deg: float = 45.0
     min_chain: int = 2                   # dashes needed for a path
 
@@ -82,7 +82,7 @@ class DashTracker:
     def __init__(self, cam: CameraModel, p: DashParams | None = None) -> None:
         self.cam, self.p = cam, p or DashParams()
         self._maps: dict = {}
-        self._prev_x: float | None = None      # previous line x at z ~0.08
+        self._prev_x: float | None = None      # previous line x at z ~0.12
         self._miss = 0
 
     def reset(self) -> None:
@@ -155,7 +155,7 @@ class DashTracker:
                 continue
             if self._prev_x is not None:
                 off = abs(d.x - self._prev_x)
-                if off > p.track_x_tol + 0.3 * max(0.0, d.z - 0.08):
+                if off > p.track_x_tol + 0.3 * max(0.0, d.z - 0.12):
                     continue
             elif abs(d.x) > p.max_start_x:
                 continue
@@ -219,7 +219,7 @@ class DashTracker:
         pts = [(c.x, c.z) for c in chain]
         # back to the car along the first dash's axis (the line passes under the car)
         f = chain[0]
-        back = max(0.0, f.z - 0.02)
+        back = max(0.0, f.z - 0.03)
         k = back / max(f.az, 0.3)
         head = [(f.x - f.ax * k * t, f.z - f.az * k * t) for t in (1.0, 0.5)]
         last = chain[-1]
@@ -248,9 +248,9 @@ class DashTracker:
             res.turn = (1 if dh > 0 else -1, float(math.hypot(f.x, f.z) + s))
             res.arc = self._fit_arc(chain, h0, res.turn[0])
         res.confidence = min(1.0, len(chain) / 5.0)
-        # line position at z ~0.08 for the next frame's start
+        # line position at z ~0.12 for the next frame's start
         z = res.path[:, 1]
-        i = int(np.argmin(np.abs(z - 0.08)))
+        i = int(np.argmin(np.abs(z - 0.12)))
         self._prev_x = float(res.path[i, 0])
         self._miss = 0
         return res
@@ -278,7 +278,7 @@ class DashTracker:
         if r2 <= 0:
             return None
         R = math.sqrt(r2)
-        if not (0.02 <= R <= 0.30) or (xc - pts[0, 0]) * side <= 0:
+        if not (0.03 <= R <= 0.45) or (xc - pts[0, 0]) * side <= 0:
             return None
         return (float(xc), float(zc), float(R))
 

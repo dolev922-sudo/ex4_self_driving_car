@@ -103,8 +103,10 @@ def main() -> None:
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
                     help="controller model dead zone (as live_server)")
     ap.add_argument("--live-config", action="store_true",
-                    help="the live pink-mat setup of 2026-12-22: measured vehicle, latency 0.15, road width "
-                         "0.068, dead zone 0.40, max throttle 0.5 and the live --param/--det-param values")
+                    help="the live pink-mat setup of 2026-12-22 in SI (R1): measured vehicle, latency 0.15, "
+                         "auto width, dead zone 0.40, max throttle 0.5 and the live --param/--det-param values "
+                         "(distances x1.531 from the old camera scale). Replaced by experiment profiles in P2.")
+    ap.add_argument("--auto-width", action="store_true", help="measure the road width at start (as live)")
     ap.add_argument("--random-style", action="store_true", help="random colours (NFR-08)")
     ap.add_argument("--no-artifacts", action="store_true")
     ap.add_argument("--video", action="store_true")
@@ -122,12 +124,12 @@ def main() -> None:
     if a.live_config:
         a.vehicle = "measured"
         a.latency = 0.15 if a.latency is None else a.latency
-        a.road_width = 0.068 if a.road_width is None else a.road_width
+        a.auto_width = True
         a.throttle_dead_zone = 0.40 if a.throttle_dead_zone is None else a.throttle_dead_zone
         a.max_throttle = 0.5 if a.max_throttle is None else a.max_throttle
         a.det_param = ["seed_inlier_update=1", "seed_component=1", "line_trace=1"] + a.det_param
-        a.controller_param = ["corner_entry_mps=0.06", "corner_speed_mps=0.08", "turn_lookahead_m=0.18",
-                              "chain_trigger_m=0.12", "hint_hold_s=0.15", "commit_enable=1"] + a.controller_param
+        a.controller_param = ["corner_entry_mps=0.092", "corner_speed_mps=0.12", "turn_lookahead_m=0.276",
+                              "chain_trigger_m=0.184", "hint_hold_s=0.15", "commit_enable=1"] + a.controller_param
         a.controller = a.controller or "pure_pursuit"
     cfg = SimConfig()
     if a.latency is not None:
@@ -178,6 +180,7 @@ def main() -> None:
             if not isinstance(cur, (bool, int, float)):
                 sys.exit(f"unknown or non-scalar detector parameter: {k}")
             setattr(dp, k, type(cur)(float(v)))
+        dp.auto_width = bool(a.auto_width)
         vp = None
         if a.vehicle == "measured":
             from racelab.simulation.vehicle import xk6401_measured

@@ -550,3 +550,17 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   `dash_track=1 corner_min_throttle=0.5 commit_release_dash=1 chain_trigger_m=0.20 corner_max_s=6`:
   turn 1 and the first U-turn completed; then a shortcut in the left section (jumps to the
   adjacent road) and wrong way. No full simulated lap yet; not tried on the real car.
+
+## D-048 — SI units throughout; measured camera height (recovery R1, P1, 2026-12-22)
+- **Why:** finding C. The camera used an "effective" height of 0.0209 m fitted to an assumed 0.14 m
+  class road; the pink mat (taped 0.113–0.124 m) read 0.072 m, and the simulator / live parameters
+  were then kept in a 0.73 "camera-model" scale.
+- **What:** camera height = measured lens height 0.032 m. All perception length parameters
+  (DetectorParams, TraceParams, DashParams, a few literals) converted once by 0.032/0.0209 = 1.531,
+  so the image-space behaviour is unchanged. Width prior generic (0.14 m, range 0.08–0.30), never a
+  mat constant. Pink track rebuilt in metres from the taped width (lap 2.96 m; the car-length scale
+  gives 5.8 % less). `xk6401_measured()` in SI. `sim_run --live-config` in SI with auto width.
+- **Evidence:** manual lap, old vs SI: identical valid % and dash-chain % per section; start-straight
+  width 0.071 → 0.109 m. 342 tests pass (synthetic geometry in tests converted to SI).
+- **Open:** lens model not calibrated (KI-36); class mat width (KI-46); width drift (KI-47); left lock
+  12–18° (KI-43). Pink sim with the live setup: 0/3 valid laps (baseline for the next steps).

@@ -35,12 +35,12 @@ from racelab.perception.line_trace import TraceParams, trace_mid_range
 @dataclass
 class DetectorParams:
     work_width: int = 960               # image resolution used for the IPM lookup
-    cell_m: float = 0.00325             # ground grid resolution (x0.65 scale fix 2026-12-21, KI-36)
-    x_half_m: float = 0.26
-    z_min_m: float = 0.026
-    z_max_m: float = 0.39
-    seed_z: tuple[float, float] = (0.029, 0.059)
-    seed_x_half_m: float = 0.016
+    cell_m: float = 0.004976             # ground grid resolution (x0.65 scale fix 2026-12-21, KI-36)
+    x_half_m: float = 0.3981
+    z_min_m: float = 0.03981
+    z_max_m: float = 0.5971
+    seed_z: tuple[float, float] = (0.0444, 0.09033)
+    seed_x_half_m: float = 0.0245
     blur_ksize: int = 5
     maha_threshold: float = 20.0        # squared Mahalanobis distance (3 dof)
     cov_reg: float = 6.0                # Lab units² added to the covariance diagonal
@@ -49,7 +49,7 @@ class DetectorParams:
     seed_inlier_update: bool = False    # mats where lines/floor enter the seed patch (office mat,
                                         # KI-41): update only from pixels that already match
     seed_clean_min: float = 0.9         # ... when the seed agreement is below this
-    split_line_max_m: float = 0.02      # thin line inside the road that may be bridged (width-checked)
+    split_line_max_m: float = 0.03062      # thin line inside the road that may be bridged (width-checked)
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
     dash_bridge_m: float = 0.0          # join dashed lines along the travel direction (0 = off)
@@ -59,16 +59,17 @@ class DetectorParams:
     # bends the path and gives a turn cue (kind "line") instead of looking straight
     line_trace: bool = False
     trace_turn_deg: float = 45.0
-    trace_single_max_m: float = 0.15
+    trace_single_max_m: float = 0.2297
     trace_agree_frac: float = 0.35    # >0: dashed centre line seen this often -> seed_component (sim: worse, D-043)
     seed_component: bool = False        # keep only road cells connected to the patch in front of
                                         # the car: solid lines / kerbs act as walls (KI-41)
-    search_m: float = 0.026              # re-acquire window around the previous centre
+    search_m: float = 0.03981              # re-acquire window around the previous centre
     max_misses: int = 6
-    road_width_init_m: float | None = 0.14   # VERIFIED-USER 0.12-0.16 m (ruler, 2026-12-21)
+    road_width_init_m: float | None = 0.14     # generic prior (SI); a mat's own width comes from
+                                               # auto width or --road-width, never hard-coded
     width_tol: float = 0.45             # accept rows whose width is within ±45 % of prior
-    # plausible road width (owner measured 0.12-0.16 m, 2026-12-21) with margin; None = unbounded
-    road_width_range_m: tuple[float, float] | None = (0.10, 0.20)
+    # plausible road widths (pink mat 0.113-0.124 m measured; class mat open, KI-46); None = unbounded
+    road_width_range_m: tuple[float, float] | None = (0.08, 0.30)
     # auto width (any road): learn the width from the first frames after reset, with no prior,
     # then track it within (0.7w, 1.5w). Inconsistent measurements -> fall back to the above.
     auto_width: bool = False
@@ -84,7 +85,7 @@ class DetectorParams:
     dash_min_px: int = 6                # image pixels (work resolution)
     dash_max_px: int = 4000
     dash_dark_min: float = 25.0         # Lab L below the road colour
-    dash_max_len_m: float = 0.08
+    dash_max_len_m: float = 0.1225
     dash_centre_tol: float = 0.3
     dash_min_count: int = 2
     dash_memory_frames: int = 15        # keep the dashed-line offset this many frames
@@ -93,12 +94,12 @@ class DetectorParams:
     # heading change <= dash_chain_bend_deg per link). Where the chain heading passes
     # dash_turn_deg the road turns sharply: a turn cue (side, distance), and with
     # dash_chain_path the centre path follows the chain beyond the first dash.
-    dash_chain_gap_m: float = 0.07
+    dash_chain_gap_m: float = 0.1072
     dash_chain_bend_deg: float = 60.0
     dash_chain_min: int = 3
     dash_turn_deg: float = 60.0
     dash_chain_path: bool = True
-    dash_chain_extend_m: float = 0.08   # continue the path past the last dash along its heading
+    dash_chain_extend_m: float = 0.1225   # continue the path past the last dash along its heading
     dash_confirm_frames: int = 3        # consecutive frames with dashes before they are used
     dash_max_offset: float = 0.2        # |dashed line - edge centre| <= this * width
     # stand-alone dash tracker (D-046, perception/dash_tracker.py): when its chain has at least
@@ -106,7 +107,7 @@ class DetectorParams:
     # the centre path and its turn is a cue of kind "chain"
     dash_track: bool = False
     dash_track_min: int = 3
-    dash_track_agree: float = 0.6       # |dash path - road path| at z 0.08 <= this * width
+    dash_track_agree: float = 0.6       # |dash path - road path| at z 0.12 <= this * width
     dash_min_aspect: float = 2.0        # a dash is elongated ...
     dash_max_angle_deg: float = 35.0    # ... along the road direction
     open_other_k: float = 0.35
@@ -118,8 +119,8 @@ class DetectorParams:
     min_points: int = 8
     track_gain: float = 0.6
     min_valid_conf: float = 0.25        # below -> estimate flagged invalid (orange in overlay)
-    max_step_m: float = 0.0078          # centre jump between adjacent rows -> another road: stop
-    outlier_m: float = 0.013             # robust fit: residual beyond this is rejected
+    max_step_m: float = 0.01194          # centre jump between adjacent rows -> another road: stop
+    outlier_m: float = 0.0199             # robust fit: residual beyond this is rejected
     ridge_quadratic: float = 0.5        # penalty on the (normalized) quadratic term
 
 
@@ -137,7 +138,7 @@ class LaneEstimate:
     # sharp-turn cue (D-040): (+1 right / -1 left, ground z in metres where the road starts to
     # open to that side - one edge line ends while the other continues), or None
     turn_hint: tuple[int, float] | None = None
-    # dashed centre line near the car (D-046, dash tracker): (x at z 0.06 m, heading deg + right,
+    # dashed centre line near the car (D-046, dash tracker): (x at z 0.09 m, heading deg + right,
     # dashes in the chain), or None
     centre_line: tuple[float, float, int] | None = None
 
@@ -402,8 +403,8 @@ class ClassicalLaneDetector:
                 road_ok = fitted is not None and conf >= p.min_valid_conf
                 agree = True
                 if road_ok and len(cxz):
-                    xr = float(np.interp(0.08, cxz[:, 1], cxz[:, 0]))
-                    xd = float(np.interp(0.08, dres.path[:, 1], dres.path[:, 0])) \
+                    xr = float(np.interp(0.12, cxz[:, 1], cxz[:, 0]))
+                    xd = float(np.interp(0.12, dres.path[:, 1], dres.path[:, 0])) \
                         if np.all(np.diff(dres.path[:, 1]) > 0) else float(dres.path[1, 0])
                     agree = abs(xr - xd) <= p.dash_track_agree * w
                 if agree:
@@ -450,9 +451,9 @@ class ClassicalLaneDetector:
         if dres is None or dres.path is None or len(dres.chain) < 2:
             return None
         f = dres.chain[0]
-        if f.z > 0.14:
+        if f.z > 0.21:
             return None
-        k = (f.z - 0.06) / max(f.az, 0.3)
+        k = (f.z - 0.09) / max(f.az, 0.3)
         return (float(f.x - f.ax * k), float(np.degrees(np.arctan2(f.ax, f.az))), len(dres.chain))
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)
