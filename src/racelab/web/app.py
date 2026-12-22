@@ -7,9 +7,9 @@
     POST /api/arm          {"confirm": true} required for the real car
     POST /api/disarm | /api/estop | /api/ack
     POST /api/mode         {"mode": "auto"|"manual"}
-    POST /api/controller   {"name": "pure_pursuit"|"pid"|"mpc"}
+    POST /api/controller   {"name": "pure_pursuit"|"pid"}   (mpc / learned frozen, D-047 -> 409)
     POST /api/reset        {"new_track": bool, "random_style": bool}   (sim only)
-    POST /api/perception   {"mode": "classical"|"hybrid"|"neural"}   (M6 models)
+    POST /api/perception   {"mode": "classical"}   (hybrid / neural frozen, D-047 -> 409)
     GET  /studio, /api/studio/*        Track Studio (M5, ``racelab.web.studio``)
     GET  /annotate, /api/annotate/*    real-frame labelling (M6, ``racelab.web.annotate``)
     GET  /dashboard, /api/races|benchmarks|models|system   dashboards (M8)
@@ -98,7 +98,8 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
     async def status():
         s = session.status()
         s["controllers"] = session.controller_names()
-        s["perception_modes"] = ["classical", "hybrid", "neural"]
+        from racelab.live.session import PERCEPTION_MODES
+        s["perception_modes"] = list(PERCEPTION_MODES)
         s["plant"] = session.plant.kind
         s["token_required"] = token is not None
         return JSONResponse(s)

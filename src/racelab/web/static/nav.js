@@ -3,8 +3,8 @@ const PAGES = [
   ["live", "/", "Live"],
   ["dashboard", "/dashboard", "Dashboard"],
   ["studio", "/studio", "Tracks"],
-  ["annotate", "/annotate", "Label"],
 ];
+// The Label page (/annotate, M6 perception AI) is frozen (D-047): still served, not in the menu.
 for (const nav of document.querySelectorAll("nav.nav")) {
   const cur = nav.dataset.nav;
   nav.innerHTML = PAGES.map(([k, href, label]) =>

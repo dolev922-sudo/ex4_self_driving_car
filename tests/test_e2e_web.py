@@ -203,7 +203,7 @@ def test_navigation_reaches_every_page(server, ui_browser, ctx_opts):
     base, _ = server
     ctx, page, errors = _page(ui_browser, ctx_opts)
     page.goto(base + "/")
-    for label, path in (("Dashboard", "/dashboard"), ("Tracks", "/studio"), ("Label", "/annotate"), ("Live", "/")):
+    for label, path in (("Dashboard", "/dashboard"), ("Tracks", "/studio"), ("Live", "/")):
         page.locator("nav.nav").get_by_role("link", name=label, exact=True).click()
         page.wait_for_url(base + path)
         pw.expect(page.locator("nav.nav a.current")).to_have_text(label)

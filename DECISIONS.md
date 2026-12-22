@@ -564,3 +564,17 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   width 0.071 → 0.109 m. 342 tests pass (synthetic geometry in tests converted to SI).
 - **Open:** lens model not calibrated (KI-36); class mat width (KI-46); width drift (KI-47); left lock
   12–18° (KI-43). Pink sim with the live setup: 0/3 valid laps (baseline for the next steps).
+
+## D-047 — AI and MPC frozen; classical pipeline only (owner, 2026-12-22)
+- **Why:** the assignment does not require neural networks, imitation or reinforcement learning;
+  the priority is one reliable physical lap < 60 s, then unseen tracks, then speed.
+- **What:** the live session offers classical perception and Pure Pursuit (primary) / PID
+  (comparison) only; neural / hybrid perception, the learned controller and MPC are refused with
+  HTTP 409 "frozen" and no model is ever loaded; `live_server --learned` removed, `--controller`
+  limited to pure_pursuit|pid; the Label page (M6) is no longer in the menu (still served);
+  `benchmark.py` defaults to pure_pursuit,pid. All AI / MPC code, models, scripts and tests are kept.
+- **Assignment check:** autonomous driving, manual control, e-stop, recording, lap CSV, timing,
+  web app, simulator, Track Studio and calibration tools are unaffected.
+- **In focus:** camera calibration, low-latency video, colour-independent classical vision, connected
+  road + ordered local path, early sharp-turn detection, calibrated asymmetric dynamics, Pure Pursuit,
+  PID baseline, adaptive speed, latency compensation, automatic parameter optimisation, physical laps.

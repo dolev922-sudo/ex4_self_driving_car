@@ -53,11 +53,9 @@ docs, commits, UI in English.
 - `python scripts/make_class_mat_track.py [--road-width M]` — rebuild the class-mat track from the traced photo.
 - `python scripts/train_segmentation.py --iters 6000 [--backdrop-videos DIR]` — M6 road U-Net (GPU, synthetic data) → models/road_unet/.
 - `python scripts/real_frames.py extract <video> | annotate | eval | proxy <video>` — M6 real frames (annotate → http://127.0.0.1:8002/annotate).
-- `python scripts/sim_run.py ... --perception classical|neural|hybrid` — closed loop with the neural detector.
-- `python scripts/train_driving.py [--expert mpc]` — M7 learned controller (BC/DAgger → PPO) → models/driving/.
-- `python scripts/benchmark.py --no-tune --controllers pid,mpc --learned models/driving/<f>.npz` — fair M7 comparison.
+- FROZEN (D-047): `sim_run.py --perception neural|hybrid`, `train_segmentation.py`, `train_driving.py`, MPC — kept in the repo, not in the live path.
 - Scripts that use multiprocessing must run from a file (Windows spawn), not from stdin.
-- `python scripts/live_server.py --sim [--track-file F] [--learned M.npz]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks, Label); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Per-mat tuning: `--auto-width` (measure at Start) or `--road-width`, `--param` (controller), `--det-param` (detector). Real car: `--car --i-confirm-safe-environment` only with owner approval.
+- `python scripts/live_server.py --sim [--track-file F] [--controller pure_pursuit|pid]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Per-mat tuning: `--auto-width` (measure at Start) or `--road-width`, `--param` (controller), `--det-param` (detector). Real car: `--car --i-confirm-safe-environment` only with owner approval.
 - `python scripts/make_pink_mat_track.py <photo> --colour-ref <race>/original.mp4 ...` — pink mat track from a photo.
 - `python scripts/sim_run.py --track-file tracks/pink_mat.json --live-config [--keep-going] [--video]` — the live pink-mat setup in the simulator (measured car).
 - `python -m pytest -q -m e2e` — M8 Playwright smoke tests (installed Chrome/Edge, desktop + phone).

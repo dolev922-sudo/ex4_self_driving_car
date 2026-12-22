@@ -36,7 +36,8 @@ def load_spec(name: str) -> ControllerSpec:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--controllers", default="pure_pursuit,pid,mpc")
+    ap.add_argument("--controllers", default="pure_pursuit,pid",
+                    help="mpc is frozen (D-047) but can still be listed explicitly for comparison")
     ap.add_argument("--tune-budget", type=int, default=24)
     ap.add_argument("--tuning-n", type=int, default=16)
     ap.add_argument("--heldout-n", type=int, default=50)

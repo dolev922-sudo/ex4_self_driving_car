@@ -119,7 +119,7 @@ function fillSelect(sel, values, label = (v) => v) {
 async function init() {
   setUiMode(localStorage.getItem("racelab.ui") === "advanced");
   const s = await (await fetch("/api/status")).json();
-  fillSelect($("controller"), s.controllers, (c) => (c === "learned" ? "learned (experimental)" : c.replace("_", " ")));
+  fillSelect($("controller"), s.controllers, (c) => c.replace("_", " "));
   fillSelect($("perception"), s.perception_modes);
   status = s; render();
   connect();

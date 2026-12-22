@@ -45,7 +45,23 @@ class SessionConfig:
     races_dir: str | None = None       # default recordings/races
 
 
-PERCEPTION_MODES = ("classical", "hybrid", "neural")
+# Active racing pipeline (D-047, 2026-12-22): classical perception, Pure Pursuit (primary) and PID
+# (comparison). The M6 neural/hybrid detectors, the M7 learned controller and MPC stay in the
+# repository (scripts, tests) but are frozen: the live session refuses them and never loads a model.
+PERCEPTION_MODES = ("classical",)
+ACTIVE_CONTROLLERS = ("pure_pursuit", "pid")
+FROZEN = {"hybrid": "M6 perception AI", "neural": "M6 perception AI",
+          "learned": "M7 driving AI", "mpc": "MPC"}
+
+
+class FrozenFeature(RuntimeError):
+    """A frozen option (D-047) was requested on the live path."""
+
+
+def _check_not_frozen(name: str) -> None:
+    if name in FROZEN:
+        raise FrozenFeature(f"{name} ({FROZEN[name]}) is frozen until the classical system completes "
+                            "physical laps (D-047)")
 
 
 class LiveSession:
@@ -91,15 +107,13 @@ class LiveSession:
         return dp
 
     def controller_names(self) -> list[str]:
-        """Classical controllers, plus ``learned`` when a learned spec with weights exists
-        (M7; experimental - not the default, see KI-32)."""
-        names = list(CONTROLLERS)
-        w = self.specs.get("learned", {}).get("gains", {}).get("weights")
-        if w and Path(w).is_file():
-            names.append("learned")
-        return names
+        """Active controllers only (D-047): Pure Pursuit and PID."""
+        return [n for n in ACTIVE_CONTROLLERS if n in CONTROLLERS]
 
     def _make_controller(self, name: str):
+        _check_not_frozen(name)
+        if name not in self.controller_names():
+            raise ValueError(name)
         spec = self.specs.get(name, {})
         cp = ControllerParams(**spec.get("params", {}))
         cp.video_latency_s = self.cfg.video_latency_estimate_s
@@ -110,9 +124,6 @@ class LiveSession:
         cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
         if self.cfg.throttle_dead_zone is not None:
             cp.model.throttle_dead_zone = float(self.cfg.throttle_dead_zone)
-        if name == "learned":
-            from racelab.controllers.learned import LearnedController
-            return LearnedController(cp, spec["gains"]["weights"])
         from racelab.benchmark.run import GAINS
         return CONTROLLERS[name](cp, GAINS[name](**spec.get("gains", {})))
 
@@ -161,6 +172,7 @@ class LiveSession:
             self.controller.reset()
 
     def set_controller(self, name: str) -> None:
+        _check_not_frozen(name)
         if name not in self.controller_names():
             raise ValueError(name)
         if self.supervisor.state == SafetyState.ARMED:
@@ -169,24 +181,13 @@ class LiveSession:
             self.controller = self._make_controller(name)
 
     def set_perception(self, mode: str) -> None:
-        """classical | hybrid | neural (M6; needs torch and a model in models/road_unet)."""
+        """classical only on the live path (D-047; hybrid/neural are frozen and never loaded)."""
+        _check_not_frozen(mode)
         if mode not in PERCEPTION_MODES:
             raise ValueError(mode)
         if self.supervisor.state == SafetyState.ARMED:
             raise RuntimeError("stop the car before switching perception")
-        if mode == "classical":
-            det = ClassicalLaneDetector(self.plant.camera, self._det_params())
-        else:
-            if self._segmenter is None:
-                try:
-                    from racelab.perception.neural import load_default_segmenter
-                    self._segmenter = load_default_segmenter()
-                except ImportError as e:
-                    raise RuntimeError("torch is not installed (pip install racelab[train])") from e
-                if self._segmenter is None:
-                    raise RuntimeError("no road model in models/road_unet (scripts/train_segmentation.py)")
-            from racelab.perception.neural import NeuralLaneDetector
-            det = NeuralLaneDetector(self.plant.camera, self._segmenter, self._det_params(), mode=mode)
+        det = ClassicalLaneDetector(self.plant.camera, self._det_params())
         with self._lock:
             self.detector = det
             self.perception = mode

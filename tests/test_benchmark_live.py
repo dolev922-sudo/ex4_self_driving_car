@@ -108,10 +108,10 @@ def test_controller_switch_refused_while_armed(sim_session):
     s = sim_session
     s.arm()
     with pytest.raises(RuntimeError):
-        s.set_controller("mpc")
+        s.set_controller("pid")
     s.disarm()
-    s.set_controller("mpc")
-    assert s.controller.name == "mpc"
+    s.set_controller("pid")
+    assert s.controller.name == "pid"
 
 
 # ---------------------------------------------------------------------- live: car plant on the mock car
@@ -191,11 +191,11 @@ def test_web_api_and_websocket():
         with TestClient(app) as c:
             assert c.get("/").status_code == 200
             st = c.get("/api/status").json()
-            assert st["plant"] == "sim" and set(st["controllers"]) == {"pure_pursuit", "pid", "mpc"}
+            assert st["plant"] == "sim" and set(st["controllers"]) == {"pure_pursuit", "pid"}   # mpc frozen (D-047)
             assert c.post("/api/mode", json={"mode": "bogus"}).status_code == 400
             assert c.post("/api/controller", json={"name": "pid"}).json()["controller"] == "pid"
             assert c.post("/api/arm", json={}).json()["state"] == "ARMED"
-            assert c.post("/api/controller", json={"name": "mpc"}).status_code == 409
+            assert c.post("/api/controller", json={"name": "pure_pursuit"}).status_code == 409   # armed
             assert c.post("/api/estop").json()["state"] == "ESTOP"
             assert c.post("/api/ack").json()["state"] == "DISARMED"
             assert c.post("/api/reset", json={"new_track": True}).status_code == 200

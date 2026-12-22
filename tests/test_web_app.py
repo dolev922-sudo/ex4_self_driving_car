@@ -187,13 +187,22 @@ def test_perception_switch_validation(tmp_path):
     assert c.post("/api/perception", json={"mode": "bogus"}).status_code == 400
     assert c.post("/api/perception", json={"mode": "classical"}).json()["perception"] == "classical"
     st = c.get("/api/status").json()
-    assert st["perception_modes"] == ["classical", "hybrid", "neural"]
+    assert st["perception_modes"] == ["classical"]
 
 
-def test_learned_listed_only_with_weights(tmp_path):
-    plant = SimPlant(seed=1, oval_track=True)
-    s = LiveSession(plant, SessionConfig(realtime=False, record=False))
-    assert "learned" not in s.controller_names()
-    s2 = LiveSession(plant, SessionConfig(realtime=False, record=False),
-                     controller_specs={"learned": {"gains": {"weights": str(tmp_path / "missing.npz")}}})
-    assert "learned" not in s2.controller_names()
+def test_frozen_ai_and_mpc_refused_on_the_live_path(tmp_path):
+    """D-047: neural / hybrid perception, the learned controller and MPC are frozen."""
+    sess = LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, record=False))
+    assert sess.controller_names() == ["pure_pursuit", "pid"]
+    c = TestClient(create_app(sess, manage_lifecycle=False, tracks_dir=tmp_path))
+    for mode in ("neural", "hybrid"):
+        r = c.post("/api/perception", json={"mode": mode})
+        assert r.status_code == 409 and "frozen" in r.json()["detail"]
+    for name in ("mpc", "learned"):
+        r = c.post("/api/controller", json={"name": name})
+        assert r.status_code == 409 and "frozen" in r.json()["detail"]
+    assert c.post("/api/controller", json={"name": "pid"}).json()["controller"] == "pid"
+    assert sess._segmenter is None and sess.perception == "classical"   # no model was ever loaded
+    with pytest.raises(RuntimeError, match="frozen"):
+        LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, record=False),
+                    controller="mpc")

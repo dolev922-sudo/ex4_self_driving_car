@@ -28,16 +28,11 @@ from racelab.web.app import create_app
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def load_specs(learned: str | None = None) -> dict:
+def load_specs() -> dict:
     out = {}
     for f in (ROOT / "configs" / "controllers").glob("*.json"):
         d = json.loads(f.read_text())
         out[d["name"]] = d
-    if learned:   # M7 learned controller (experimental, not the default: KI-32)
-        meta_f = Path(learned).with_suffix(".json")
-        expert = json.loads(meta_f.read_text()).get("expert", "mpc") if meta_f.is_file() else "mpc"
-        out["learned"] = {"name": "learned", "params": out.get(expert, {}).get("params", {}),
-                          "gains": {"weights": str(Path(learned).resolve())}}
     return out
 
 
@@ -94,8 +89,8 @@ def main() -> None:
                     help="width (m) the detector tracks: class mat road 0.14 (default); white office mat lane ~0.09")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
                     help="controller model: normalized throttle where the car starts to move (KI-38)")
-    ap.add_argument("--controller", default="pure_pursuit")
-    ap.add_argument("--learned", default=None, help="M7 model (models/driving/*.npz) - adds 'learned' (experimental)")
+    ap.add_argument("--controller", default="pure_pursuit", choices=["pure_pursuit", "pid"],
+                    help="pure_pursuit (primary) or pid (comparison); mpc / learned frozen (D-047)")
     ap.add_argument("--no-record", action="store_true", help="do not write recordings/races/<id> per race")
     ap.add_argument("--host", default="127.0.0.1",
                     help="0.0.0.0 = reachable from a phone on the LAN (a session token is then required)")
@@ -127,7 +122,7 @@ def main() -> None:
                             controller_overrides=parse_params(a.param),
                             detector_overrides=parse_params(a.det_param, "--det-param"))
         session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller,
-                              controller_specs=with_gains(load_specs(a.learned), a.controller, a.gain))
+                              controller_specs=with_gains(load_specs(), a.controller, a.gain))
     else:
         plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
@@ -136,7 +131,7 @@ def main() -> None:
                             controller_overrides=parse_params(a.param),
                             detector_overrides=parse_params(a.det_param, "--det-param"))
         session = LiveSession(plant, cfg, controller=a.controller,
-                              controller_specs=with_gains(load_specs(a.learned), a.controller, a.gain))
+                              controller_specs=with_gains(load_specs(), a.controller, a.gain))
     token = None
     if a.host not in ("127.0.0.1", "localhost", "::1"):
         import secrets
