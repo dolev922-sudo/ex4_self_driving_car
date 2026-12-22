@@ -91,6 +91,8 @@ class ControllerParams:
     corner_heading_deg: float = 8.0      # far-end path heading that counts as a turn (real run 2026-12-21: ~7-13 deg; sim hairpins larger)
     corner_memory_s: float = 0.5         # keep a detected turn this long through frames that miss it
     corner_speed_mps: float = 0.12       # crawl speed at full lock
+    corner_min_throttle: float = 0.0     # >0: at least this throttle at full lock (the real car
+                                         # stalled at lock with 0.46 and moved with 0.5, D-046)
     corner_max_s: float = 4.0            # then give up -> lost (stop)
     corner_entry_vis_m: float = 0.25     # a turn ending within this distance ...
     corner_entry_mps: float = 0.20       # ... caps the approach speed
@@ -114,6 +116,10 @@ class ControllerParams:
     commit_min_conf: float = 0.6
     commit_off_m: float = 0.02           # road centre this close to the car (camera z ~0.06 m)
     commit_head_deg: float = 25.0        # road heading this close to the car's axis
+    # release on the dashed centre line only (D-046): a road seen across a U-turn passes the
+    # path check half way round (sim + real 2026-12-22); the dashes there run across the view
+    commit_release_dash: bool = False
+    commit_dash_off_m: float = 0.03      # dashed line within this of the car at z 0.06
     commit_hint_memory_s: float = 0.5    # commit only to a side a turn cue gave this recently;
                                          # a side guessed from the far end of a fading path does
                                          # not commit (run 2026-12-22 21:44: wrong side, 4 s lock)
@@ -196,6 +202,12 @@ class PathController:
     def _back_on_road(self, x: np.ndarray, z_cam: np.ndarray, confidence: float) -> bool:
         """The car is over a road again: centred on it and pointing along it."""
         p = self.p
+        if p.commit_release_dash:
+            cl = self._centre_line
+            if cl is None or cl[2] < 2 or abs(cl[0]) > p.commit_dash_off_m:
+                return False
+            # aligned, or already turned past it (the line now points to the other side)
+            return abs(cl[1]) <= p.commit_head_deg or cl[1] * self._commit_dir < 0
         if confidence < p.commit_min_conf or x.size < 3:
             return False
         near = (z_cam >= 0.02) & (z_cam <= 0.10)
@@ -270,8 +282,10 @@ class PathController:
     # ------------------------------------------------------------------ main
     def step(self, x_cam: np.ndarray, z_cam: np.ndarray, confidence: float, t: float,
              frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None,
-             road_width: float | None = None) -> ControlOutput:
+             road_width: float | None = None,
+             centre_line: tuple[float, float, int] | None = None) -> ControlOutput:
         p, m = self.p, self.p.model
+        self._centre_line = centre_line
         age = p.video_latency_s if frame_age_s is None else frame_age_s
         t_cap = t - age
         x = np.asarray(x_cam, float)
@@ -320,7 +334,7 @@ class PathController:
                 close = False
                 self._hint_dir = 0
             else:
-                cmd = Command(float(self._commit_dir), m.throttle_for(p.corner_speed_mps))
+                cmd = Command(float(self._commit_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
                 out = self._shape(cmd, t)
                 self._record(t, out)
                 return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "commit")
@@ -349,7 +363,7 @@ class PathController:
             if self._corner_t0 is None:
                 self._corner_t0 = t
             self._start_commit(t)
-            cmd = Command(float(self._turn_dir), m.throttle_for(p.corner_speed_mps))
+            cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
             out = self._shape(cmd, t)
             self._record(t, out)
             return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
@@ -358,7 +372,7 @@ class PathController:
                 self._corner_t0 = t
             if t - self._corner_t0 <= p.corner_max_s:
                 self._start_commit(t)
-                cmd = Command(float(self._turn_dir), m.throttle_for(p.corner_speed_mps))
+                cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
                 out = self._shape(cmd, t)
                 self._record(t, out)
                 return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")

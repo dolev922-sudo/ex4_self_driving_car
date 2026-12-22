@@ -529,3 +529,24 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   shortcuts, long commits).
 - **Status:** opt-in flags; not yet a full real lap. Next: dedicated dash detector, evaluated
   against the owner's manual lap and in the pink simulator.
+
+## D-046 — Stand-alone dash tracker, dash-based commit release, recalibrated car model (2026-12-22, WIP)
+- **Why:** the owner asked for a centre-line follower that really follows the dashes. On the
+  manual lap the old detector had a dash chain in 0–32% of turn frames.
+- **What (all opt-in):**
+  - `perception/dash_tracker.py`: dark marks (darker than the local background, no colour
+    assumed, hysteresis), projected to the ground, dash = short/thin/elongated, chained near→far
+    with bend/axis limits; path, heading change, turn cue. 2–3 ms per frame.
+    `--det-param dash_track=1` uses its path when it agrees with the road (or there is no road
+    fit) and its turn as a "chain" cue; `LaneEstimate.centre_line` carries the near dash line.
+  - `commit_release_dash=1`: end a turn commitment only when the dashed line is near (≤ 3 cm) and
+    aligned (≤ 25°) or already points to the other side. `corner_min_throttle` (0.5: the car
+    stalled at lock with 0.46).
+  - `xk6401_measured()`: right lock 27°, left 12°, K_real 30, lock dead zone 0.47 (fits the
+    overhead arcs, the manual U-turns ~41°/s, the stall at 0.46). PROVISIONAL.
+  - Pink texture: the car in the photo is painted out (`--car-box`).
+- **Evidence (manual lap 20261222_213446_car):** chain ≥ 2 in 74% of frames (turn 1 74%, left
+  section 85%, U 47%, last right 44%). Pink simulator, `--live-config` +
+  `dash_track=1 corner_min_throttle=0.5 commit_release_dash=1 chain_trigger_m=0.20 corner_max_s=6`:
+  turn 1 and the first U-turn completed; then a shortcut in the left section (jumps to the
+  adjacent road) and wrong way. No full simulated lap yet; not tried on the real car.

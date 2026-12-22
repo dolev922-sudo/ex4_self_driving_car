@@ -139,6 +139,9 @@ def main() -> None:
     ap.add_argument("photo")
     ap.add_argument("--car-px", type=float, default=72.3, help="car length in the photo (px)")
     ap.add_argument("--car-xy", type=float, nargs=2, default=(505, 1300), help="a point next to the car (px)")
+    ap.add_argument("--car-box", type=int, nargs=4, default=(460, 1284, 505, 1374),
+                    help="x0 y0 x1 y1 of the car in the photo: painted out of the texture (the simulated "
+                         "camera would otherwise see it as a dark blob on the road)")
     ap.add_argument("--model-scale", type=float, default=0.73,
                     help="camera-model distance / real distance (PROVISIONAL 0.73, 2026-12-22)")
     ap.add_argument("--out", default=str(ROOT / "tracks" / "pink_mat.json"))
@@ -163,7 +166,16 @@ def main() -> None:
     pad = 60
     x0p, y0p = max(0, mx - pad), max(0, my - pad)
     x1p, y1p = min(img.shape[1], mx + mw + pad), min(img.shape[0], my + mh + pad)
-    tex = img[y0p:y1p, x0p:x1p]
+    clean = img.copy()
+    x0c, y0c, x1c, y1c = a.car_box
+    box = np.zeros(img.shape[:2], np.uint8)
+    box[y0c:y1c, x0c:x1c] = 1
+    hsv = cv2.cvtColor(img, cv2.COLOR_BGR2HSV)
+    not_pink = ~(((hsv[..., 0] > 150) | (hsv[..., 0] < 8)) & (hsv[..., 1] > 40) & (hsv[..., 2] > 120))
+    car = cv2.dilate((box.astype(bool) & not_pink).astype(np.uint8), np.ones((5, 5), np.uint8)) & box
+    if car.any():
+        clean = cv2.inpaint(img, car, 9, cv2.INPAINT_TELEA)
+    tex = clean[y0p:y1p, x0p:x1p]
     backdrop = None
     if a.colour_ref:
         tex, backdrop = colour_match(tex, mat[y0p:y1p, x0p:x1p], a.colour_ref)

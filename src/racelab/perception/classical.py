@@ -101,6 +101,12 @@ class DetectorParams:
     dash_chain_extend_m: float = 0.08   # continue the path past the last dash along its heading
     dash_confirm_frames: int = 3        # consecutive frames with dashes before they are used
     dash_max_offset: float = 0.2        # |dashed line - edge centre| <= this * width
+    # stand-alone dash tracker (D-046, perception/dash_tracker.py): when its chain has at least
+    # dash_track_min dashes and agrees with the road estimate (or there is none), its path is
+    # the centre path and its turn is a cue of kind "chain"
+    dash_track: bool = False
+    dash_track_min: int = 3
+    dash_track_agree: float = 0.6       # |dash path - road path| at z 0.08 <= this * width
     dash_min_aspect: float = 2.0        # a dash is elongated ...
     dash_max_angle_deg: float = 35.0    # ... along the road direction
     open_other_k: float = 0.35
@@ -131,6 +137,9 @@ class LaneEstimate:
     # sharp-turn cue (D-040): (+1 right / -1 left, ground z in metres where the road starts to
     # open to that side - one edge line ends while the other continues), or None
     turn_hint: tuple[int, float] | None = None
+    # dashed centre line near the car (D-046, dash tracker): (x at z 0.06 m, heading deg + right,
+    # dashes in the chain), or None
+    centre_line: tuple[float, float, int] | None = None
 
 
 class ClassicalLaneDetector:
@@ -144,6 +153,10 @@ class ClassicalLaneDetector:
         self._mu: np.ndarray | None = None
         self._cov: np.ndarray | None = None
         self._turn_hint: tuple[int, float] | None = None
+        self._dtrack = None
+        if p.dash_track:
+            from racelab.perception.dash_tracker import DashParams, DashTracker
+            self._dtrack = DashTracker(camera, DashParams())
         self._dash_off: float | None = None
         self._dash_t = 0
         self._dash_hits = 0
@@ -334,6 +347,13 @@ class ClassicalLaneDetector:
                 coef_fn, z_far = res
                 fitted = coef_fn(self.zs)
         center_x = self._smooth(fitted, conf)
+        if center_x is None and self._dtrack is not None:
+            # no road fit: the dashed line alone can still give the path
+            dres0 = self._dtrack.update(image_bgr)
+            self._dres_pre = dres0
+            if dres0.path is not None and len(dres0.chain) >= p.dash_track_min:
+                center_x = np.interp(self.zs, dres0.path[:, 1], dres0.path[:, 0]) \
+                    if np.all(np.diff(dres0.path[:, 1]) > 0) else np.full(self.zs.shape, dres0.path[1, 0])
         if center_x is None:
             return self._empty(seed_ok, scale, W0, H0, conf=self._track_conf,
                                debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts)})
@@ -373,6 +393,34 @@ class ClassicalLaneDetector:
                 seg.append(prev + (q - prev) * (np.arange(1, n_ + 1)[:, None] / n_))
                 prev = q
             cxz = np.concatenate(seg, axis=0)
+        dres, dash_used = None, False
+        if self._dtrack is not None:
+            dres = getattr(self, "_dres_pre", None) or self._dtrack.update(image_bgr)
+            self._dres_pre = None
+            if dres.path is not None and len(dres.chain) >= p.dash_track_min:
+                w = self._width or 0.07
+                road_ok = fitted is not None and conf >= p.min_valid_conf
+                agree = True
+                if road_ok and len(cxz):
+                    xr = float(np.interp(0.08, cxz[:, 1], cxz[:, 0]))
+                    xd = float(np.interp(0.08, dres.path[:, 1], dres.path[:, 0])) \
+                        if np.all(np.diff(dres.path[:, 1]) > 0) else float(dres.path[1, 0])
+                    agree = abs(xr - xd) <= p.dash_track_agree * w
+                if agree:
+                    dash_used = True
+                    pts_d, seg, prev = dres.path, [], dres.path[0]
+                    seg.append(prev[None])
+                    for q in pts_d[1:]:
+                        n_ = max(1, int(np.hypot(*(q - prev)) / p.cell_m))
+                        seg.append(prev + (q - prev) * (np.arange(1, n_ + 1)[:, None] / n_))
+                        prev = q
+                    cxz = np.concatenate(seg, axis=0)
+                    if dres.turn is not None:
+                        dt_ = (dres.turn[0], dres.turn[1], "chain")
+                        th = self._turn_hint
+                        if th is None or th[0] != dt_[0] or dt_[1] < th[1]:
+                            self._turn_hint = dt_
+                    conf = max(conf, dres.confidence)
         u, v = self.cam.ground_to_image(cxz[:, 0], cxz[:, 1], W0, H0)
         c_px = np.stack([u, v], axis=1)
 
@@ -383,9 +431,9 @@ class ClassicalLaneDetector:
             uu, vv = self.cam.ground_to_image(b[:, 0], b[:, 1], W0, H0)
             return np.stack([uu, vv], axis=1)
 
-        conf_out = conf if fitted is not None else self._track_conf
+        conf_out = conf if (fitted is not None or dash_used) else self._track_conf
         return LaneEstimate(
-            valid=fitted is not None and conf >= p.min_valid_conf, confidence=float(conf_out),
+            valid=(fitted is not None or dash_used) and conf >= p.min_valid_conf, confidence=float(conf_out),
             center_xz=cxz, center_px=c_px, left_px=to_px(lefts), right_px=to_px(rights),
             road_width_m=self._width, seed_ok=seed_ok,
             debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
@@ -393,8 +441,18 @@ class ClassicalLaneDetector:
                    "chain": len(chain), "chain_turn": chain_turn,
                    "trace": None if trace is None else (trace.used, trace.turn),
                    "trace_why": trace_why,
-                   "trace_px": [] if trace is None else trace.lines_px},
-            turn_hint=self._turn_hint)
+                   "trace_px": [] if trace is None else trace.lines_px,
+                   "dash_track": None if dres is None else (len(dres.chain), dash_used, dres.turn)},
+            turn_hint=self._turn_hint, centre_line=self._centre_line(dres))
+
+    def _centre_line(self, dres) -> tuple[float, float, int] | None:
+        if dres is None or dres.path is None or len(dres.chain) < 2:
+            return None
+        f = dres.chain[0]
+        if f.z > 0.14:
+            return None
+        k = (f.z - 0.06) / max(f.az, 0.3)
+        return (float(f.x - f.ax * k), float(np.degrees(np.arctan2(f.ax, f.az))), len(dres.chain))
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)
     def _road_probability_bev(self, small_bgr: np.ndarray) -> np.ndarray | None:
@@ -407,7 +465,9 @@ class ClassicalLaneDetector:
         z = np.zeros((0, 2))
         d = {"n_points": 0, "both_rows": 0}
         d.update(debug or {})
-        return LaneEstimate(False, float(conf), z, z, z, z, self._width, seed_ok, d)
+        dres, self._dres_pre = getattr(self, "_dres_pre", None), None
+        return LaneEstimate(False, float(conf), z, z, z, z, self._width, seed_ok, d,
+                            centre_line=self._centre_line(dres))
 
     def _scan(self, mask: np.ndarray, valid: np.ndarray):
         p = self.p
