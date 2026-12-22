@@ -45,7 +45,8 @@ class DashParams:
     max_width_m: float = 0.016
     min_aspect: float = 1.6
     max_start_z: float = 0.16            # the first dash must be this close
-    max_start_x: float = 0.06            # ... and this far to the side at most (no history)
+    max_start_x: float = 0.045           # ... and this far to the side at most (no history;
+                                         # the next road's centre line is ~0.08 away)
     track_x_tol: float = 0.03            # with history: within this of the previous line
     link_m: tuple[float, float] = (0.012, 0.095)
     max_bend_deg: float = 50.0
@@ -73,6 +74,7 @@ class DashResult:
     path: np.ndarray | None = None                         # (N,2) x,z centre points
     heading_change_deg: float = 0.0                        # + = bends right
     turn: tuple[int, float] | None = None                  # (side +1 right / -1 left, distance m)
+    arc: tuple[float, float, float] | None = None          # circle through the bend: (xc, zc, R)
     confidence: float = 0.0
 
 
@@ -244,6 +246,7 @@ class DashTracker:
                     break
                 hp = hb
             res.turn = (1 if dh > 0 else -1, float(math.hypot(f.x, f.z) + s))
+            res.arc = self._fit_arc(chain, h0, res.turn[0])
         res.confidence = min(1.0, len(chain) / 5.0)
         # line position at z ~0.08 for the next frame's start
         z = res.path[:, 1]
@@ -251,6 +254,33 @@ class DashTracker:
         self._prev_x = float(res.path[i, 0])
         self._miss = 0
         return res
+
+    def _fit_arc(self, chain: list[Dash], h0: float, side: int):
+        """Circle through the dashes of the bend (from the link before the heading first leaves
+        the start direction by 12 deg). Its centre tells where to start turning: a car whose turn
+        radius matches the road's follows the road if it starts when the centre is abeam."""
+        k0 = len(chain) - 1
+        for i, (a, b) in enumerate(zip(chain, chain[1:])):
+            hb = math.atan2(b.x - a.x, b.z - a.z)
+            if abs(math.atan2(math.sin(hb - h0), math.cos(hb - h0))) >= math.radians(12):
+                k0 = i
+                break
+        pts = np.array([(c.x, c.z) for c in chain[k0:]])
+        if len(pts) < 3:
+            return None
+        A = np.column_stack([2 * pts[:, 0], 2 * pts[:, 1], np.ones(len(pts))])
+        bvec = (pts ** 2).sum(1)
+        try:
+            (xc, zc, c0), *_ = np.linalg.lstsq(A, bvec, rcond=None)
+        except np.linalg.LinAlgError:
+            return None
+        r2 = c0 + xc * xc + zc * zc
+        if r2 <= 0:
+            return None
+        R = math.sqrt(r2)
+        if not (0.02 <= R <= 0.30) or (xc - pts[0, 0]) * side <= 0:
+            return None
+        return (float(xc), float(zc), float(R))
 
     def _lost(self) -> None:
         self._miss += 1

@@ -54,9 +54,10 @@ def xk6401_measured(model_scale: float = 0.73) -> VehicleParams:
     k = model_scale
     return VehicleParams(
         wheelbase=0.0416 * k, length=0.0656 * k, width=0.0316 * k, rear_overhang=0.012 * k,
-        # low-speed overhead arcs (HARDWARE_FACTS 5.1): R_rear right 7-9 cm -> ~27 deg,
-        # left 19-22 cm -> ~12 deg; the manual U-turns (~41 deg/s at lock, throttle 0.5) fit
-        steer_full_left_deg=12.0, steer_full_right_deg=27.0,
+        # right: low-speed overhead arcs R_rear 7-9 cm -> ~27 deg (the manual U-turns, ~41 deg/s
+        # at lock and throttle 0.5, fit). Left: the pink-mat yaw rates at lock (37 vs 56 deg/s
+        # right, same runs) -> tan ratio 0.66 -> ~18 deg (overhead left arcs suggested ~12)
+        steer_full_left_deg=18.0, steer_full_right_deg=27.0,
         steer_offset_deg=0.0,                                   # centre raw 108: drives straight
         v_max=1.06,                                             # model m/s at throttle 1 (raw 170), extrapolated
         throttle_dead_zone=0.40,                                # moves at 0.44 on a straight (live runs)

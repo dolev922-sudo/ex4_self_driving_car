@@ -97,6 +97,7 @@ def main() -> None:
     ap.add_argument("--max-throttle", type=float, default=None,
                     help="throttle cap (default: 1.0 with --controller, else 0.5); live used 0.5")
     ap.add_argument("--road-width", type=float, default=None, help="detector road width (as live_server)")
+    ap.add_argument("--step-log", default=None, help="write a per-frame JSON log (diagnostics)")
     ap.add_argument("--keep-going", action="store_true",
                     help="do not stop at the first departure (the real car keeps going until it stops itself)")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
@@ -141,7 +142,7 @@ def main() -> None:
         detector = NeuralLaneDetector(cam, seg, DetectorParams(work_width=cfg.width), mode=a.perception)
         print(f"perception={a.perception} model={seg.info.path} device={seg.device}")
     results = []
-    for seed in ([0] if a.track_file else parse_seeds(a.seeds)):
+    for seed in parse_seeds(a.seeds):
         rng = np.random.default_rng(1000 + seed)
         style = TrackStyle.random(rng) if a.random_style else TrackStyle()
         if a.track_file:
@@ -183,14 +184,17 @@ def main() -> None:
             vp = xk6401_measured()
         env = SimEnv(tr, cam, vehicle=vp, config=cfg, seed=seed,
                      artifacts=CameraArtifacts.off() if a.no_artifacts else None)
+        slog = [] if a.step_log else None
         mt = a.max_throttle if a.max_throttle is not None else (1.0 if ctrl is not None else 0.5)
         r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl, det_params=dp,
-                        stop_on_departure=not a.keep_going,
+                        stop_on_departure=not a.keep_going, step_log=slog,
                         max_throttle=mt,
                         video_path=out_dir / f"{tr.name}.mp4" if a.video else None, detector=detector)
         d = asdict(r)
         d["seed"] = seed
         results.append(d)
+        if slog is not None:
+            Path(a.step_log).write_text(json.dumps(slog, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
         print(f"{tr.name:10s} laps={r.laps} times={[round(x, 2) for x in r.lap_times]} "
               f"departures={r.departures} valid={r.valid} mean|lat|={1000 * r.mean_abs_lateral:.1f} mm "
               f"stop={r.stop_reason} fps={r.sim_fps:.0f}")

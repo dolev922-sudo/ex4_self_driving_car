@@ -119,6 +119,13 @@ class ControllerParams:
     # release on the dashed centre line only (D-046): a road seen across a U-turn passes the
     # path check half way round (sim + real 2026-12-22); the dashes there run across the view
     commit_release_dash: bool = False
+    # turn-in from the bend's circle (D-046): a dash cue may carry the centre z of a circle fitted
+    # to the bend; start the corner when that centre is arc_trigger_m ahead of the rear axle
+    # (0 = abeam: a car turning with the road's radius then follows the road). Ego motion since
+    # the frame was taken is predicted from the commands, so it works after the bend left view.
+    arc_trigger: bool = False
+    arc_trigger_m: float = 0.0
+    arc_memory_s: float = 2.0
     commit_dash_off_m: float = 0.03      # dashed line within this of the car at z 0.06
     commit_hint_memory_s: float = 0.5    # commit only to a side a turn cue gave this recently;
                                          # a side guessed from the far end of a fading path does
@@ -185,7 +192,9 @@ class PathController:
         self._commit_dir = 0
         self._commit_t0 = -1e9
         self._gave_up = False
-        self._cue_t = -1e9          # last time a turn cue (hint) set the turn side       # a committed turn timed out: stay stopped until reset
+        self._cue_t = -1e9          # last time a turn cue (hint) set the turn side
+        self._cue_dir = 0           # ... and that side
+        self._arc: tuple[float, float, int] | None = None   # (t_cap, centre z rear axle, side)
         self._v_s: float | None = None
         self._v_t: float | None = None
         self._reset_impl()
@@ -195,6 +204,7 @@ class PathController:
 
     def _start_commit(self, t: float) -> None:
         if (self.p.commit_enable and self._commit_dir == 0 and self._turn_dir != 0
+                and self._turn_dir == self._cue_dir
                 and t - self._cue_t <= self.p.commit_hint_memory_s):
             self._commit_dir = self._turn_dir
             self._commit_t0 = self._corner_t0 if self._corner_t0 is not None else t
@@ -309,9 +319,23 @@ class PathController:
             if self._hint[0] * float(x[k]) <= p.turn_lookahead_max_off_m:
                 self._turn_look = p.turn_lookahead_m
         trig = p.chain_trigger_m if chain else p.hint_trigger_m
+        if p.arc_trigger and chain:
+            trig = -1.0                                   # the arc decides (below)
+            if len(self._hint) >= 4 and self._commit_dir == 0:
+                self._arc = (t_cap, float(self._hint[3]) + m.camera_ahead_m, int(self._hint[0]))
         close = self._hint is not None and self._hint[1] <= trig
+        if p.arc_trigger and self._arc is not None:
+            tc, zc, sd = self._arc
+            rem = zc - self._predict_motion(tc, t + p.actuator_latency_s)[1]
+            if t - tc > p.arc_memory_s or rem < -0.08 or self._commit_dir != 0:
+                self._arc = None
+            elif rem <= p.arc_trigger_m:
+                close, self._arc = True, None
+                self._hint_close_t, self._hint_dir = t, sd
+                self._cue_t, self._cue_dir, self._turn_dir, self._turn_t = t, sd, sd, t
         if close:
-            self._hint_close_t, self._hint_dir = t, self._hint[0]
+            if self._hint is not None:
+                self._hint_close_t, self._hint_dir = t, self._hint[0]
         elif self._hint_dir != 0 and t - self._hint_close_t <= p.hint_hold_s and (
                 self._hint is None or self._hint[0] == self._hint_dir):
             close = True        # the opening passed below the view: finish the turn
@@ -343,7 +367,7 @@ class PathController:
             d = self._far_turn(x, z)
             if self._hint is not None:
                 d = self._hint[0]
-                self._cue_t = t
+                self._cue_t, self._cue_dir = t, d
                 if memo:
                     self._chain_t, self._chain_dir = t, d
             if d != 0:

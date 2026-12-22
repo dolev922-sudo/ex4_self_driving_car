@@ -416,7 +416,8 @@ class ClassicalLaneDetector:
                         prev = q
                     cxz = np.concatenate(seg, axis=0)
                     if dres.turn is not None:
-                        dt_ = (dres.turn[0], dres.turn[1], "chain")
+                        dt_ = (dres.turn[0], dres.turn[1], "chain") if dres.arc is None else \
+                            (dres.turn[0], dres.turn[1], "chain", dres.arc[1], dres.arc[2])
                         th = self._turn_hint
                         if th is None or th[0] != dt_[0] or dt_[1] < th[1]:
                             self._turn_hint = dt_

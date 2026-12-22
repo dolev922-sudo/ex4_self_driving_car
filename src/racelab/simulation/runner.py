@@ -51,7 +51,7 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                 det_params: DetectorParams | None = None, max_throttle: float = 0.5,
                 video_path: str | Path | None = None, s0: float = 0.0,
                 assumed_video_latency: float | None = None, deadline_ms: float = 50.0,
-                detector=None) -> EpisodeResult:
+                detector=None, step_log: list | None = None) -> EpisodeResult:
     """One closed-loop episode.
 
     ``assumed_video_latency`` is what the operator measured/configured (default: the sim's
@@ -99,6 +99,15 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
             if (time.perf_counter() - t0) * 1000 > deadline_ms:
                 deadline_misses += 1
             statuses[out.status] = statuses.get(out.status, 0) + 1
+            if step_log is not None:          # diagnostics only (ground truth is never fed back)
+                g = env.ground_truth()
+                step_log.append({"t": env.t, "x": g.x, "y": g.y, "s": getattr(g, "s", None),
+                                 "lat": g.lateral, "status": out.status,
+                                 "steer": out.command.steering, "thr": out.command.throttle,
+                                 "conf": est.confidence, "valid": est.valid,
+                                 "hint": getattr(est, "turn_hint", None),
+                                 "cl": getattr(est, "centre_line", None),
+                                 "dash": est.debug.get("dash_track")})
             ac = sup.process(out.command, frame_age_s=env.t - obs.t_receive)
             cmd = ac.command
             if video_path:
