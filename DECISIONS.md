@@ -599,3 +599,12 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   appends later ones, never rewrites the past. History stays bounded (deque 512 + history_s).
 - **Evidence:** `tests/test_recovery_regressions.py` (cap, stop/manual, prediction). Pink sim with
   pink_v1: 0/6 valid laps, unchanged as expected (turn logic is P5-P6).
+
+## D-051 — Oracle feasibility check, evaluation only (recovery R1, P4, 2026-12-22)
+- `racelab.simulation.oracle` + `scripts/oracle_check.py`: drives the simulated car with privileged
+  ground truth (pure pursuit on the centre line or a footprint-safe minimum-curvature line) using the
+  vehicle's own command mapping; output is labelled ORACLE and never enters a benchmark or the live
+  path. `tests/test_no_privileged_access.py` (referenced since M3 but missing) now enforces that
+  controllers / perception / live / web / safety / hardware / video never touch ground truth
+  (allow-list: SimPlant.info lap display).
+- Result: KI-48. Next: measure the car's turning (left/right lock, understeer) before tuning anything.

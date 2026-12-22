@@ -34,3 +34,4 @@ Pre-recovery state: tag `pre-recovery` (commit 90eae29). No new AI, UI or traini
 - 2026-12-22 P0 done (tag `pre-recovery`). P1 done (D-048, SI). AI + MPC frozen (D-047).
 - 2026-12-22 P2 done (D-049): one model, profile `pink_v1`. Pink sim baseline: 0/6 valid laps.
 - 2026-12-22 P3 done (D-050): history = approved commands. Pink sim: 0/6 valid laps.
+- 2026-12-22 P4 (part): oracle + feasibility (D-051, KI-48). Only valid oracle lap: left lock 18, 0.04 m/s. Scenario suite still open.

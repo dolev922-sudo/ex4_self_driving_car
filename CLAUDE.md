@@ -59,4 +59,5 @@ docs, commits, UI in English.
 - `python scripts/make_pink_mat_track.py <photo> --colour-ref <race>/original.mp4 ...` — pink mat track from a photo.
 - `--profile configs/profiles/pink_v1.json` (live_server and sim_run) — one experiment profile: camera, car raw settings, vehicle model (sim AND controller), latency, cap, perception, controller. Flags override single values; the effective profile is saved per run.
 - `python scripts/sim_run.py --track-file tracks/pink_mat.json --profile configs/profiles/pink_v1.json [--keep-going] [--video]` — the live pink-mat setup in the simulator (`--live-config` = shorthand).
+- `python scripts/oracle_check.py [--left-lock 12,18] [--speeds ...] [--lines centre,best]` — ORACLE feasibility (privileged ground truth, evaluation only, never scored).
 - `python -m pytest -q -m e2e` — M8 Playwright smoke tests (installed Chrome/Edge, desktop + phone).
