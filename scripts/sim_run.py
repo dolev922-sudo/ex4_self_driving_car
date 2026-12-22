@@ -102,10 +102,11 @@ def main() -> None:
                     help="do not stop at the first departure (the real car keeps going until it stops itself)")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
                     help="controller model dead zone (as live_server)")
+    ap.add_argument("--profile", default=None,
+                    help="experiment profile (configs/profiles/*.json), the same file as live_server --profile: "
+                         "camera, vehicle (simulator AND controller model), latency, cap, perception, controller")
     ap.add_argument("--live-config", action="store_true",
-                    help="the live pink-mat setup of 2026-12-22 in SI (R1): measured vehicle, latency 0.15, "
-                         "auto width, dead zone 0.40, max throttle 0.5 and the live --param/--det-param values "
-                         "(distances x1.531 from the old camera scale). Replaced by experiment profiles in P2.")
+                    help="shorthand for --profile configs/profiles/pink_v1.json")
     ap.add_argument("--auto-width", action="store_true", help="measure the road width at start (as live)")
     ap.add_argument("--random-style", action="store_true", help="random colours (NFR-08)")
     ap.add_argument("--no-artifacts", action="store_true")
@@ -121,16 +122,23 @@ def main() -> None:
         print(json.dumps(res, indent=2))
         (out_dir / "bench.json").write_text(json.dumps(res, indent=2))
         return
-    if a.live_config:
-        a.vehicle = "measured"
-        a.latency = 0.15 if a.latency is None else a.latency
-        a.auto_width = True
-        a.throttle_dead_zone = 0.40 if a.throttle_dead_zone is None else a.throttle_dead_zone
-        a.max_throttle = 0.5 if a.max_throttle is None else a.max_throttle
-        a.det_param = ["seed_inlier_update=1", "seed_component=1", "line_trace=1"] + a.det_param
-        a.controller_param = ["corner_entry_mps=0.092", "corner_speed_mps=0.12", "turn_lookahead_m=0.276",
-                              "chain_trigger_m=0.184", "hint_hold_s=0.15", "commit_enable=1"] + a.controller_param
-        a.controller = a.controller or "pure_pursuit"
+    prof = None
+    if a.live_config and not a.profile:
+        a.profile = "configs/profiles/pink_v1.json"
+    if a.profile:
+        from racelab.profile import Profile
+        prof = Profile.load(a.profile)
+        per = prof.perception()
+        cam = prof.camera()
+        a.latency = prof.video_latency_s() if a.latency is None else a.latency
+        a.max_throttle = prof.max_throttle() if a.max_throttle is None else a.max_throttle
+        a.auto_width = a.auto_width or bool(per.get("auto_width"))
+        a.road_width = per.get("road_width_m") if a.road_width is None else a.road_width
+        a.det_param = [f"{k}={v}" for k, v in per.get("params", {}).items()] + a.det_param
+        a.controller = a.controller or prof.controller_name()
+        a.controller_param = [f"{k}={v}" for k, v in prof.controller_params().items()] + a.controller_param
+        (out_dir / "profile_effective.json").write_text(json.dumps(
+            prof.effective(cli={k: v for k, v in vars(a).items()}), indent=2, default=str))
     cfg = SimConfig()
     if a.latency is not None:
         cfg.video_latency = a.latency
@@ -160,8 +168,13 @@ def main() -> None:
             from racelab.benchmark.run import ControllerSpec
             d = json.loads((ROOT / "configs" / "controllers" / f"{a.controller}.json").read_text())
             lat = cfg.video_latency
-            ctrl = ControllerSpec(a.controller, d.get("params", {}), d.get("gains", {})).build(
+            gains = dict(d.get("gains", {}))
+            if prof is not None and a.controller == prof.controller_name():
+                gains.update(prof.controller_gains())
+            ctrl = ControllerSpec(a.controller, d.get("params", {}), gains).build(
                 lat, cam.camera_ahead_of_rear_axle_m)
+            if prof is not None:   # one vehicle model: the controller predicts with the simulated car
+                ctrl.p.model = prof.controller_model(cam.camera_ahead_of_rear_axle_m)
             for it in a.controller_param:
                 k, _, v = it.partition("=")
                 if not hasattr(ctrl.p, k) or k == "model":
@@ -181,8 +194,8 @@ def main() -> None:
                 sys.exit(f"unknown or non-scalar detector parameter: {k}")
             setattr(dp, k, type(cur)(float(v)))
         dp.auto_width = bool(a.auto_width)
-        vp = None
-        if a.vehicle == "measured":
+        vp = prof.vehicle_params() if prof is not None else None
+        if a.vehicle == "measured" and prof is None:
             from racelab.simulation.vehicle import xk6401_measured
             vp = xk6401_measured()
         env = SimEnv(tr, cam, vehicle=vp, config=cfg, seed=seed,

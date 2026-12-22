@@ -57,5 +57,6 @@ docs, commits, UI in English.
 - Scripts that use multiprocessing must run from a file (Windows spawn), not from stdin.
 - `python scripts/live_server.py --sim [--track-file F] [--controller pure_pursuit|pid]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Per-mat tuning: `--auto-width` (measure at Start) or `--road-width`, `--param` (controller), `--det-param` (detector). Real car: `--car --i-confirm-safe-environment` only with owner approval.
 - `python scripts/make_pink_mat_track.py <photo> --colour-ref <race>/original.mp4 ...` — pink mat track from a photo.
-- `python scripts/sim_run.py --track-file tracks/pink_mat.json --live-config [--keep-going] [--video]` — the live pink-mat setup in the simulator (measured car).
+- `--profile configs/profiles/pink_v1.json` (live_server and sim_run) — one experiment profile: camera, car raw settings, vehicle model (sim AND controller), latency, cap, perception, controller. Flags override single values; the effective profile is saved per run.
+- `python scripts/sim_run.py --track-file tracks/pink_mat.json --profile configs/profiles/pink_v1.json [--keep-going] [--video]` — the live pink-mat setup in the simulator (`--live-config` = shorthand).
 - `python -m pytest -q -m e2e` — M8 Playwright smoke tests (installed Chrome/Edge, desktop + phone).

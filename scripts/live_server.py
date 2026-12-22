@@ -64,7 +64,10 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=3)
     ap.add_argument("--oval", action="store_true")
     ap.add_argument("--track-file", default=None, help="Track Studio JSON (e.g. tracks/class_mat.json)")
-    ap.add_argument("--latency", type=float, default=0.15, help="sim video latency / car latency estimate (s)")
+    ap.add_argument("--profile", default=None,
+                    help="experiment profile (configs/profiles/*.json): car, vehicle, latency, cap, perception, "
+                         "controller - the same file as sim_run --profile; flags below override single values")
+    ap.add_argument("--latency", type=float, default=None, help="sim video latency / car latency estimate (s, default 0.15)")
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
     ap.add_argument("--rtsp-url", default=None, help="car video URL (default live/ch00_1)")
@@ -89,13 +92,32 @@ def main() -> None:
                     help="width (m) the detector tracks: class mat road 0.14 (default); white office mat lane ~0.09")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
                     help="controller model: normalized throttle where the car starts to move (KI-38)")
-    ap.add_argument("--controller", default="pure_pursuit", choices=["pure_pursuit", "pid"],
+    ap.add_argument("--controller", default=None, choices=["pure_pursuit", "pid"],
                     help="pure_pursuit (primary) or pid (comparison); mpc / learned frozen (D-047)")
     ap.add_argument("--no-record", action="store_true", help="do not write recordings/races/<id> per race")
     ap.add_argument("--host", default="127.0.0.1",
                     help="0.0.0.0 = reachable from a phone on the LAN (a session token is then required)")
     ap.add_argument("--port", type=int, default=8000)
     a = ap.parse_args()
+    prof = vehicle = profile_eff = None
+    if a.profile:
+        from racelab.profile import Profile
+        prof = Profile.load(a.profile)
+        car, per = prof.car(), prof.perception()
+        a.latency = prof.video_latency_s() if a.latency is None else a.latency
+        a.max_throttle = prof.max_throttle() if a.max_throttle is None else a.max_throttle
+        a.throttle_raw_max = car.get("throttle_raw_max") if a.throttle_raw_max is None else a.throttle_raw_max
+        a.steering_center_raw = car.get("steering_center_raw") if a.steering_center_raw is None else a.steering_center_raw
+        a.auto_width = a.auto_width or bool(per.get("auto_width"))
+        a.road_width = per.get("road_width_m") if a.road_width is None else a.road_width
+        a.det_param = [f"{k}={v}" for k, v in per.get("params", {}).items()] + a.det_param
+        a.controller = a.controller or prof.controller_name()
+        a.param = [f"{k}={v}" for k, v in prof.controller_params().items()] + a.param
+        a.gain = [f"{k}={v}" for k, v in prof.controller_gains().items()] + a.gain
+        vehicle = {k: v for k, v in prof.data["vehicle"].items()}
+        profile_eff = prof.effective(cli={k: v for k, v in vars(a).items() if k not in ("profile",)})
+    a.latency = 0.15 if a.latency is None else a.latency
+    a.controller = a.controller or "pure_pursuit"
 
     if a.car:
         if not a.i_confirm_safe_environment:
@@ -111,6 +133,7 @@ def main() -> None:
                 src_opts["thread_count"] = a.decoder_threads
         plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip, throttle_raw_max=a.throttle_raw_max,
                          steering_center_raw=a.steering_center_raw,
+                         camera_file=prof.data.get("camera") if prof else None,
                          url=a.rtsp_url, source_options=src_opts)
         print(f"steering raw: left {plant.profile.steering_raw(-1.0)}, centre "
               f"{plant.profile.steering_center_raw}, right {plant.profile.steering_raw(1.0)}")
@@ -120,16 +143,19 @@ def main() -> None:
                             video_latency_estimate_s=a.latency, record=not a.no_record,
                             throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width, auto_width=a.auto_width,
                             controller_overrides=parse_params(a.param),
-                            detector_overrides=parse_params(a.det_param, "--det-param"))
+                            detector_overrides=parse_params(a.det_param, "--det-param"),
+                            vehicle=vehicle, profile=profile_eff)
         session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller,
                               controller_specs=with_gains(load_specs(), a.controller, a.gain))
     else:
-        plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
+        plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file,
+                         vehicle=vehicle, camera_file=prof.data.get("camera") if prof else None)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
                             video_latency_estimate_s=a.latency, record=not a.no_record,
                             throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width, auto_width=a.auto_width,
                             controller_overrides=parse_params(a.param),
-                            detector_overrides=parse_params(a.det_param, "--det-param"))
+                            detector_overrides=parse_params(a.det_param, "--det-param"),
+                            vehicle=vehicle, profile=profile_eff)
         session = LiveSession(plant, cfg, controller=a.controller,
                               controller_specs=with_gains(load_specs(), a.controller, a.gain))
     token = None

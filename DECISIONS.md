@@ -578,3 +578,15 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - **In focus:** camera calibration, low-latency video, colour-independent classical vision, connected
   road + ordered local path, early sharp-turn detection, calibrated asymmetric dynamics, Pure Pursuit,
   PID baseline, adaptive speed, latency compensation, automatic parameter optimisation, physical laps.
+
+## D-049 — One vehicle model, one experiment profile (recovery R1, P2, 2026-12-22)
+- **Why:** finding A. The controller predicted with a symmetric 25 deg / 0.83 m/s model while the
+  simulator drove the measured asymmetric car; live and sim settings were separate flag lists.
+- **What:** `NominalModel` now has the simulator's physics (left/right lock, dead zone rising to full
+  lock, understeer) and `NominalModel.from_vehicle(VehicleParams)`. `configs/profiles/pink_v1.json`
+  holds camera, car raw settings, vehicle, latency, cap, perception and controller;
+  `live_server --profile` and `sim_run --profile` read the same file; `xk6401_measured()` reads it
+  too. The effective profile is saved with every race (session meta) and every sim batch.
+- **Evidence:** tests check that the controller model equals the simulated car for every command and
+  speed, and that the live session and the sim plant build identical models. Pink sim, profile
+  pink_v1, 6 seeds: 0 valid laps (one lap 31.6 s with 6 departures) - baseline before P3-P6.

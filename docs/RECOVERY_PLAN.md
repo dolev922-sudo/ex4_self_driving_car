@@ -29,3 +29,7 @@ Pre-recovery state: tag `pre-recovery` (commit 90eae29). No new AI, UI or traini
 ## Rejected / evidence log
 - Arc-centre turn-in (`arc_trigger`): 0 valid laps / 24 pink-sim runs (4 offsets × 6 seeds).
 - Chain-trigger distance tuning 0.12/0.16/0.20: 1 lap with departures in 18 runs.
+
+## Progress log
+- 2026-12-22 P0 done (tag `pre-recovery`). P1 done (D-048, SI). AI + MPC frozen (D-047).
+- 2026-12-22 P2 done (D-049): one model, profile `pink_v1`. Pink sim baseline: 0/6 valid laps.

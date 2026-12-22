@@ -43,6 +43,8 @@ class SessionConfig:
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
     record_video: bool = True
     races_dir: str | None = None       # default recordings/races
+    vehicle: dict | None = None        # VehicleParams fields (profile) -> the controller model (R1-P2)
+    profile: dict | None = None        # effective experiment profile, saved with every race
 
 
 # Active racing pipeline (D-047, 2026-12-22): classical perception, Pure Pursuit (primary) and PID
@@ -121,7 +123,12 @@ class LiveSession:
             if not hasattr(cp, k) or k == "model":
                 raise ValueError(f"unknown controller parameter: {k}")
             setattr(cp, k, type(getattr(cp, k))(v))
-        cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
+        ahead = self.plant.camera.camera_ahead_of_rear_axle_m
+        if self.cfg.vehicle:
+            from racelab.simulation.vehicle import VehicleParams
+            cp.model = NominalModel.from_vehicle(VehicleParams(**self.cfg.vehicle), ahead)
+        else:
+            cp.model = NominalModel(camera_ahead_m=ahead)
         if self.cfg.throttle_dead_zone is not None:
             cp.model.throttle_dead_zone = float(self.cfg.throttle_dead_zone)
         from racelab.benchmark.run import GAINS

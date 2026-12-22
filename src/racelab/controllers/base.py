@@ -36,30 +36,62 @@ from racelab.core.types import Command
 
 @dataclass
 class NominalModel:
-    """Controller-side vehicle model (dead reckoning + command mapping)."""
+    """Controller-side vehicle model (dead reckoning + command mapping).
+
+    Same physics as the simulator's ``VehicleParams`` (R1-P2): separate left/right full-lock
+    angles, a throttle dead zone that rises towards full lock, understeer
+    (delta_eff = delta / (1 + K v^2)). Build it from the experiment profile with
+    ``NominalModel.from_vehicle`` so the controller and the simulator use the same numbers.
+    Defaults (symmetric 25 deg, no understeer) keep older configurations unchanged."""
 
     wheelbase_m: float = 0.0416          # VERIFIED-USER
-    steer_full_scale_deg: float = 25.0   # PROVISIONAL: |delta| for |steering| = 1
+    steer_full_scale_deg: float = 25.0   # |delta| for |steering| = 1 when no side value is given
     v_max_mps: float = 0.83              # MANUFACTURER (~3 km/h)
-    throttle_dead_zone: float = 0.08     # ASSUMPTION until the throttle-steps stand test
+    throttle_dead_zone: float = 0.08     # straight
     speed_tau_s: float = 0.2             # ASSUMPTION
     camera_ahead_m: float = 0.037        # PROVISIONAL (camera ahead of rear axle)
+    steer_full_left_deg: float | None = None
+    steer_full_right_deg: float | None = None
+    throttle_dead_zone_lock: float | None = None
+    understeer: float = 0.0
 
-    def throttle_for(self, v: float) -> float:
+    @classmethod
+    def from_vehicle(cls, vp, camera_ahead_m: float = 0.037) -> "NominalModel":
+        """From a ``simulation.vehicle.VehicleParams`` (the profile's vehicle section)."""
+        return cls(wheelbase_m=vp.wheelbase, steer_full_scale_deg=max(vp.steer_full_left_deg, vp.steer_full_right_deg),
+                   v_max_mps=vp.v_max, throttle_dead_zone=vp.throttle_dead_zone,
+                   speed_tau_s=vp.speed_tau_up, camera_ahead_m=camera_ahead_m,
+                   steer_full_left_deg=vp.steer_full_left_deg, steer_full_right_deg=vp.steer_full_right_deg,
+                   throttle_dead_zone_lock=vp.throttle_dead_zone_lock, understeer=vp.understeer)
+
+    def _side_deg(self, right: bool) -> float:
+        v = self.steer_full_right_deg if right else self.steer_full_left_deg
+        return self.steer_full_scale_deg if v is None else v
+
+    def dead_zone(self, steering: float = 0.0) -> float:
+        dz = self.throttle_dead_zone
+        if self.throttle_dead_zone_lock is not None:
+            dz += (self.throttle_dead_zone_lock - dz) * min(1.0, abs(steering))
+        return dz
+
+    def throttle_for(self, v: float, steering: float = 0.0) -> float:
         if v <= 1e-3:
             return 0.0
-        dz = self.throttle_dead_zone
-        return min(1.0, dz + (1 - dz) * v / self.v_max_mps)
+        return min(1.0, self.dead_zone(steering) + (1 - self.throttle_dead_zone) * v / self.v_max_mps)
 
-    def speed_for(self, throttle: float) -> float:
-        dz = self.throttle_dead_zone
-        return 0.0 if throttle <= dz else self.v_max_mps * (throttle - dz) / (1 - dz)
+    def speed_for(self, throttle: float, steering: float = 0.0) -> float:
+        dz = self.dead_zone(steering)
+        return 0.0 if throttle <= dz else self.v_max_mps * (throttle - dz) / (1 - self.throttle_dead_zone)
 
-    def steering_for(self, delta: float) -> float:
-        return max(-1.0, min(1.0, math.degrees(delta) / self.steer_full_scale_deg))
+    def steering_for(self, delta: float, v: float = 0.0) -> float:
+        """Normalized command for an effective (geometric) wheel angle ``delta`` (+ = right) at speed v."""
+        d = math.degrees(delta) * (1.0 + self.understeer * v * v)
+        return max(-1.0, min(1.0, d / self._side_deg(d > 0)))
 
-    def delta_for(self, steering: float) -> float:
-        return math.radians(steering * self.steer_full_scale_deg)
+    def delta_for(self, steering: float, v: float = 0.0) -> float:
+        """Effective wheel angle (rad, + = right) for a normalized command at speed v."""
+        d = math.radians(steering * self._side_deg(steering > 0))
+        return d / (1.0 + self.understeer * v * v)
 
 
 @dataclass
@@ -246,8 +278,8 @@ class PathController:
         while t < t1 - 1e-9:
             h = min(dt, t1 - t)
             cmd = self._cmd_acting_at(t)
-            v += (m.speed_for(cmd.throttle) - v) * min(1.0, h / m.speed_tau_s)
-            delta = m.delta_for(cmd.steering)
+            v += (m.speed_for(cmd.throttle, cmd.steering) - v) * min(1.0, h / m.speed_tau_s)
+            delta = m.delta_for(cmd.steering, v)
             # yaw + = right; forward along heading
             x += v * math.sin(yaw) * h
             z += v * math.cos(yaw) * h
@@ -276,7 +308,8 @@ class PathController:
         dt = 0.02
         while tt < t - 1e-9:
             h = min(dt, t - tt)
-            v += (m.speed_for(self._cmd_acting_at(tt).throttle) - v) * min(1.0, h / m.speed_tau_s)
+            c_ = self._cmd_acting_at(tt)
+            v += (m.speed_for(c_.throttle, c_.steering) - v) * min(1.0, h / m.speed_tau_s)
             tt += h
         return v
 
@@ -358,7 +391,7 @@ class PathController:
                 close = False
                 self._hint_dir = 0
             else:
-                cmd = Command(float(self._commit_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
+                cmd = Command(float(self._commit_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps, 1.0)))
                 out = self._shape(cmd, t)
                 self._record(t, out)
                 return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "commit")
@@ -387,7 +420,7 @@ class PathController:
             if self._corner_t0 is None:
                 self._corner_t0 = t
             self._start_commit(t)
-            cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
+            cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps, 1.0)))
             out = self._shape(cmd, t)
             self._record(t, out)
             return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
@@ -396,7 +429,7 @@ class PathController:
                 self._corner_t0 = t
             if t - self._corner_t0 <= p.corner_max_s:
                 self._start_commit(t)
-                cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
+                cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps, 1.0)))
                 out = self._shape(cmd, t)
                 self._record(t, out)
                 return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
@@ -435,7 +468,8 @@ class PathController:
         v_now = self._v_at_time(t + p.actuator_latency_s)
         delta, kappa, target = self._steer(x, z, v_now, t)
         v_ref = self._smooth_speed(self._plan_speed(x, z, confidence if status == "ok" else 0.0, status), t)
-        cmd = Command(m.steering_for(delta), m.throttle_for(v_ref))
+        st_ = m.steering_for(delta, v_ref)
+        cmd = Command(st_, m.throttle_for(v_ref, st_))
         out = self._shape(cmd, t)
         self._record(t, out)
         return ControlOutput(out, np.stack([x, z], 1), target, kappa, v_ref, status)

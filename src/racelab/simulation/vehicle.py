@@ -44,37 +44,13 @@ class VehicleParams:
     })
 
 
-def xk6401_measured(left_lock_deg: float = 18.0) -> VehicleParams:
-    """The real car on the pink mat (2026-12-22), SI units (recovery R1).
-
-    Sources: overhead floor video with a ruler (HARDWARE_FACTS 5.1), the owner's manual laps
-    (``recordings/races/20261222_213446_car``, lap 2.96 m in 19.7 s) and the autonomous runs, all
-    with ``--throttle-raw-max 170`` and steering centre raw 108. Yaw rates are image angles (do
-    not depend on the camera height); speeds from dash motion were re-scaled to the measured lens
-    height (x1.531). PROVISIONAL throughout.
-
-    ``left_lock_deg``: the two left-lock estimates disagree - overhead low-speed arcs R_rear
-    0.19-0.22 m give ~12 deg, the pink-mat yaw-rate ratio (37 vs 56 deg/s, same runs) gives
-    ~18 deg. Feasibility checks should use both (KI-43).
-    """
-    return VehicleParams(
-        wheelbase=0.0416, length=0.0656, width=0.0316, rear_overhang=0.012,
-        # right: overhead arcs R_rear 0.07-0.09 m at crawl -> ~27 deg; the manual U-turns
-        # (~41 deg/s at lock, throttle 0.5) fit with the understeer below
-        steer_full_left_deg=left_lock_deg, steer_full_right_deg=27.0,
-        steer_offset_deg=0.0,                 # centre raw 108 drives straight
-        v_max=1.54,                           # linear fit through ~0.18 m/s at throttle 0.47; valid <~0.55 only
-        throttle_dead_zone=0.40,              # moves at 0.44 on a straight (live runs)
-        throttle_dead_zone_lock=0.47,         # stalled at 0.46 at full lock once, moves at 0.5
-        understeer=30.0,                      # s^2/m^2: right R ~0.08 m crawling, ~0.15 m at ~0.18 m/s
-        actuator_latency=0.03,
-        status={
-            "geometry": "VERIFIED-USER",
-            "steer_full_right_deg": "PROVISIONAL: overhead arcs; U-turn yaw rate fits",
-            "steer_full_left_deg": "UNKNOWN between ~12 (overhead arcs) and ~18 (yaw-rate ratio)",
-            "v_max/dead zones": "PROVISIONAL: dash-motion speed 0.15-0.21 m/s at 0.44-0.5, stall at 0.46 at lock",
-            "understeer": "PROVISIONAL: crawl vs racing-speed turn radius",
-        })
+def xk6401_measured(left_lock_deg: float | None = None, profile: str = "configs/profiles/pink_v1.json") -> VehicleParams:
+    """The real car on the pink mat (2026-12-22), SI, from the experiment profile's vehicle section
+    (the single authority, R1-P2). ``left_lock_deg`` overrides the uncertain left lock (12-18 deg,
+    KI-43) for feasibility checks."""
+    from racelab.profile import Profile
+    over = {} if left_lock_deg is None else {"steer_full_left_deg": float(left_lock_deg)}
+    return Profile.load(profile).vehicle_params(**over)
 
 
 @dataclass
