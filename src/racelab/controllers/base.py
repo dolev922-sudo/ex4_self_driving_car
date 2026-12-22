@@ -94,6 +94,12 @@ class ControllerParams:
     corner_max_s: float = 4.0            # then give up -> lost (stop)
     corner_entry_vis_m: float = 0.25     # a turn ending within this distance ...
     corner_entry_mps: float = 0.20       # ... caps the approach speed
+    # sharp-turn cue from the detector (D-040: the road opens to one side ahead)
+    hint_enable: bool = True
+    hint_slow_m: float = 0.30            # opening closer than this (camera z): approach speed cap
+    hint_trigger_m: float = 0.0          # >0: forced corner mode when the opening is this close (sim class mat: worse, D-040)
+    hint_hold_s: float = 0.6             # keep turning this long after the opening left the view
+    hint_cut_path: bool = False          # drop path points beyond the opening (sim: worse, D-040)
 
 
 @dataclass(frozen=True)
@@ -133,6 +139,9 @@ class PathController:
         self._turn_dir = 0          # -1 left / +1 right: far end of the last good path bends away
         self._corner_t0: float | None = None
         self._turn_t = -1e9
+        self._hint: tuple[int, float] | None = None
+        self._hint_close_t = -1e9
+        self._hint_dir = 0
         self._v_s: float | None = None
         self._v_t: float | None = None
         self._reset_impl()
@@ -203,24 +212,50 @@ class PathController:
 
     # ------------------------------------------------------------------ main
     def step(self, x_cam: np.ndarray, z_cam: np.ndarray, confidence: float, t: float,
-             frame_age_s: float | None = None) -> ControlOutput:
+             frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None) -> ControlOutput:
         p, m = self.p, self.p.model
         age = p.video_latency_s if frame_age_s is None else frame_age_s
         t_cap = t - age
         x = np.asarray(x_cam, float)
-        z = np.asarray(z_cam, float) + m.camera_ahead_m
+        z_c = np.asarray(z_cam, float)
+        hint = turn_hint if (p.hint_enable and p.corner_enable and confidence >= p.min_confidence) else None
+        self._hint = hint if hint is not None and hint[1] <= p.hint_slow_m else None
+        if self._hint is not None and p.hint_cut_path:
+            # the road opens to one side at z_open: the path beyond is not the road -> cut it
+            cut = z_c <= self._hint[1]
+            if cut.sum() >= 3:
+                x, z_c = x[cut], z_c[cut]
+        close = self._hint is not None and self._hint[1] <= p.hint_trigger_m
+        if close:
+            self._hint_close_t, self._hint_dir = t, self._hint[0]
+        elif self._hint_dir != 0 and t - self._hint_close_t <= p.hint_hold_s and (
+                self._hint is None or self._hint[0] == self._hint_dir):
+            close = True        # the opening passed below the view: finish the turn
+        else:
+            self._hint_dir = 0
+        z = z_c + m.camera_ahead_m
         ok = np.isfinite(x) & np.isfinite(z)
         x, z = x[ok], z[ok]
         status = "ok"
-        if confidence >= p.min_confidence and x.size >= 3:
+        if confidence >= p.min_confidence and x.size >= 3 and not close:
             self._good = (t_cap, x, z)
             d = self._far_turn(x, z)
+            if self._hint is not None:
+                d = self._hint[0]
             if d != 0:
                 self._turn_dir, self._turn_t = d, t
             elif (float(np.hypot(x, z).max()) >= p.corner_entry_vis_m
                   or t - self._turn_t > p.corner_memory_s):
                 self._turn_dir = 0
             self._corner_t0 = None
+        elif close and (self._corner_t0 is None or t - self._corner_t0 <= p.corner_max_s):
+            self._turn_dir, self._turn_t = self._hint_dir, t
+            if self._corner_t0 is None:
+                self._corner_t0 = t
+            cmd = Command(float(self._turn_dir), m.throttle_for(p.corner_speed_mps))
+            out = self._shape(cmd, t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
         elif p.corner_enable and self._turn_dir != 0:
             if self._corner_t0 is None:
                 self._corner_t0 = t
@@ -291,6 +326,8 @@ class PathController:
         p = self.p
         v = p.v_cap_mps
         if p.corner_enable and self._turn_dir != 0 and x.size and float(np.hypot(x, z).max()) < p.corner_entry_vis_m:
+            v = min(v, p.corner_entry_mps)
+        if self._hint is not None:
             v = min(v, p.corner_entry_mps)
         lat = p.video_latency_s + p.actuator_latency_s
         if p.latency_speed_k > 0 and lat > 0:

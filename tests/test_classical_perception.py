@@ -140,3 +140,36 @@ def test_auto_width_restarts_on_reset():
     assert det.width_calibration["ok"] and det._width == pytest.approx(0.07)
     det.reset()
     assert det.width_calibration is None and det._width is None
+
+
+def _band_mask(det, w, open_from=None, side=1):
+    nz, nx = det.zs.size, det.xs.size
+    m = np.zeros((nz, nx), np.uint8)
+    road = np.abs(det.xs) <= w / 2
+    m[:, road] = 1
+    if open_from is not None:
+        far = det.zs >= open_from
+        ext = (det.xs > 0) if side > 0 else (det.xs < 0)
+        m[np.ix_(far, ext)] = 1               # the edge line ends: the road opens to one side
+    return m, np.ones((nz, nx), bool)
+
+
+@pytest.mark.parametrize("side", [1, -1])
+def test_turn_hint_when_the_road_opens_to_one_side(side):
+    # narrow road (office / pink mats): with a 0.14 m road the +-0.26 m view cannot show an
+    # opening of open_k = 1.5 widths, so the cue does not fire there (D-040)
+    det = ClassicalLaneDetector(CAM, DetectorParams(work_width=640, road_width_init_m=0.065,
+                                                   road_width_range_m=(0.045, 0.1)))
+    m, valid = _band_mask(det, 0.065, open_from=0.2, side=side)
+    det._scan(m, valid)
+    assert det._turn_hint is not None and det._turn_hint[0] == side
+    assert abs(det._turn_hint[1] - 0.2) < 0.02
+
+
+def test_no_turn_hint_on_a_plain_or_slightly_wider_road():
+    det = ClassicalLaneDetector(CAM, DetectorParams(work_width=640, road_width_init_m=0.065,
+                                                   road_width_range_m=(0.045, 0.1)))
+    det._scan(*_band_mask(det, 0.065))
+    assert det._turn_hint is None
+    det._scan(*_band_mask(det, 0.11))         # ordinary widening (oblique row in a curve)
+    assert det._turn_hint is None

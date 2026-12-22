@@ -63,6 +63,11 @@ class DetectorParams:
     # auto width (any road): learn the width from the first frames after reset, with no prior,
     # then track it within (0.7w, 1.5w). Inconsistent measurements -> fall back to the above.
     auto_width: bool = False
+    # sharp-turn cue: a row whose road run reaches >= open_k * width beyond the expected edge on
+    # one side (while the other side stays within open_other_k * width) "opens" to that side
+    open_k: float = 1.5
+    open_other_k: float = 0.35
+    open_min_rows: int = 4
     auto_width_frames: int = 20         # frames with a good measurement (both edges, >= 5 rows)
     auto_width_max_frames: int = 90     # give up (fallback) after this many frames
     auto_width_max_spread: float = 0.25  # (q75 - q25) / median of the per-frame widths
@@ -86,6 +91,9 @@ class LaneEstimate:
     road_width_m: float | None
     seed_ok: bool
     debug: dict = field(default_factory=dict)
+    # sharp-turn cue (D-040): (+1 right / -1 left, ground z in metres where the road starts to
+    # open to that side - one edge line ends while the other continues), or None
+    turn_hint: tuple[int, float] | None = None
 
 
 class ClassicalLaneDetector:
@@ -98,6 +106,7 @@ class ClassicalLaneDetector:
         self._maps_for: tuple[int, int] | None = None
         self._mu: np.ndarray | None = None
         self._cov: np.ndarray | None = None
+        self._turn_hint: tuple[int, float] | None = None
         self._width = p.road_width_init_m
         self._range = p.road_width_range_m
         self._calib: list[float] | None = None
@@ -249,7 +258,8 @@ class ClassicalLaneDetector:
             center_xz=cxz, center_px=c_px, left_px=to_px(lefts), right_px=to_px(rights),
             road_width_m=self._width, seed_ok=seed_ok,
             debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
-                   "both_rows": both, "rows_seen": rows_seen})
+                   "both_rows": both, "rows_seen": rows_seen},
+            turn_hint=self._turn_hint)
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)
     def _road_probability_bev(self, small_bgr: np.ndarray) -> np.ndarray | None:
@@ -273,6 +283,7 @@ class ClassicalLaneDetector:
         pts, lefts, rights, wts = [], [], [], []
         both, misses, rows_seen = 0, 0, 0
         widths: list[float] = []
+        opens: list[tuple[float, int]] = []
         started = False
         last_zi = 0
         last_l: tuple[float, int] | None = None
@@ -297,6 +308,14 @@ class ClassicalLaneDetector:
             misses = 0
             li, ri = _run_bounds(row, x_prev)
             li, ri = self._merge_split_road(row, vrow, li, ri)
+            if self._width is not None:
+                c_prev = xs[x_prev]
+                exr = xs[ri] - (c_prev + self._width / 2)
+                exl = (c_prev - self._width / 2) - xs[li]
+                if exr > p.open_k * self._width and exl < p.open_other_k * self._width:
+                    opens.append((zs[zi], 1))
+                elif exl > p.open_k * self._width and exr < p.open_other_k * self._width:
+                    opens.append((zs[zi], -1))
             # a boundary is real only if the cell beyond it is inside the camera view
             has_l = li > 0 and vrow[li - 1]
             has_r = ri < nx - 1 and vrow[ri + 1]
@@ -360,6 +379,11 @@ class ClassicalLaneDetector:
                 self._width = float(np.clip(self._width, *self._range))
         if self._calib is not None:
             self._calibrate_width(float(np.median(widths)) if len(widths) >= 5 else None)
+        self._turn_hint = None
+        for side in (1, -1):
+            zz = [z for z, s in opens if s == side]
+            if len(zz) >= p.open_min_rows and len(zz) > 2 * (len(opens) - len(zz)):
+                self._turn_hint = (side, float(min(zz)))
         return pts, lefts, rights, wts, both, rows_seen
 
     def _calibrate_width(self, wm: float | None) -> None:

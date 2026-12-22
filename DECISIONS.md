@@ -373,3 +373,30 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   - Sim PP, 60 s / 2 laps: class mat 6/8 (fixed 5/8); random tracks 0.14 m 19/20 (20/20);
     0.08 m road 10/12 (fixed 7/12); 0.24 m road 10/12 (fixed 12/12).
 - Default stays off (mixed results); recommended for unknown mats. Not yet tested on the car.
+
+## D-040 · 2026-12-22 · Accepted (owner: "sharp turns are missed") — Sharp-turn cue: the road opens to one side
+- Pink mat race `20261222_161003_car` (auto width 6.5, accepted): at each hairpin the turn
+  was visible ~0.9 s before the car left the road, while steering stayed ~0 and throttle at
+  max (0.62). Latency (~150 ms video + ~17 ms processing) is a small part of that. Causes:
+  the row-wise centre model cannot represent a 180 deg turn, and the whole sheet is pink, so
+  the area beyond the turn also looks like road (no visibility drop, no slow-down).
+- Detector (`LaneEstimate.turn_hint`): a scanned row whose road run reaches >= `open_k` (1.5)
+  widths beyond the expected edge on one side while the other side stays within 0.35 widths
+  "opens" to that side (the inner edge line ended); >= 4 such rows -> (side, nearest z).
+  With a 0.14 m road the +-0.26 m view cannot show such an opening: the cue is for narrow
+  roads (office/pink mats, ~0.065 model units).
+- Controller: an opening within `hint_slow_m` (0.30 m, camera z) caps speed at
+  `corner_entry_mps` and sets the corner side, so when the road is lost the existing corner
+  mode turns that way. Options measured and left off by default: cutting the path at the
+  opening (`hint_cut_path`) and forced full lock when the opening is close (`hint_trigger_m`,
+  with `hint_hold_s` 0.6 s).
+- Measured: pink race cue frames 222-245 (R, 0.23 -> 0.14 m) before the 259 departure; replay
+  approach throttle 0.44 vs 0.62 logged; cue frames on other mat races 0 %, 0.3 %, 8 %, 18 %.
+  Sim PP, 20 class-mat seeds (sim is not fully deterministic): no cue 14/20; cue (open_k 1.5,
+  slow only) 18/20; forced corner 0/20; open_k 0.6 + slow only 9/20; random tracks 16/16
+  for the chosen variant, narrow 0.10 m tracks 12/12.
+- Held-out benchmark (50, defaults): PP 98 %, PID 86 %, MPC 82 % - unchanged (0.14 m roads).
+- Steering check on the same race (image yaw by phase correlation): straight 0.01 px/frame,
+  right 0.5-0.9 -3.2, full right -3.6 (-4.6 five frames later): the steering responds; it
+  was not commanded in time. ~37 deg/s yaw at full lock and crawl speed.
+- Not yet tested on the car.

@@ -204,3 +204,30 @@ def test_short_visible_road_slows_the_car():
     zs = np.linspace(0.03, 0.09, 15)
     p_short = make_controller("pure_pursuit", params())._plan_speed(np.zeros(zs.size), zs, 0.9, "ok")
     assert p_short < p_long
+
+
+def test_turn_hint_caps_speed_and_sets_corner_side():
+    """D-040: the road opens to the right ahead -> slow approach, corner mode turns right."""
+    zc = np.linspace(0.03, 0.30, 25)
+    c = make_controller("pure_pursuit", params())
+    c.step(np.zeros(zc.size), zc, 0.9, 0.0)
+    free = c.step(np.zeros(zc.size), zc, 0.9, 0.5).v_ref
+    c = make_controller("pure_pursuit", params())
+    c.step(np.zeros(zc.size), zc, 0.9, 0.0, turn_hint=(1, 0.2))
+    o = c.step(np.zeros(zc.size), zc, 0.9, 0.5, turn_hint=(1, 0.2))
+    assert o.v_ref <= c.p.corner_entry_mps + 1e-9 < free
+    lost = c.step(np.zeros(0), np.zeros(0), 0.0, 0.6)
+    assert lost.status == "corner" and lost.command.steering > 0
+
+
+def test_far_turn_hint_is_ignored_and_forced_corner_is_opt_in():
+    zc = np.linspace(0.03, 0.30, 25)
+    c = make_controller("pure_pursuit", params())
+    assert c.step(np.zeros(zc.size), zc, 0.9, 0.0, turn_hint=(1, 0.5)).status == "ok"
+    assert c._hint is None
+    c = make_controller("pure_pursuit", params(hint_trigger_m=0.12))
+    o = c.step(np.zeros(zc.size), zc, 0.9, 0.0, turn_hint=(-1, 0.10))
+    assert o.status == "corner" and o.command.steering < 0
+    # the opening passed below the view: keep turning for hint_hold_s, then follow the path
+    assert c.step(np.zeros(zc.size), zc, 0.9, 0.3).status == "corner"
+    assert c.step(np.zeros(zc.size), zc, 0.9, 1.5).status == "ok"

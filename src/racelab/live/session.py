@@ -233,7 +233,8 @@ class LiveSession:
                 perc_ms = 1000 * (t1 - t0)
                 age_est = (t - obs.t_receive) + self.cfg.video_latency_estimate_s
                 out = ctrl.step(est.center_xz[:, 0], est.center_xz[:, 1],
-                                est.confidence if est.valid else 0.0, t, frame_age_s=age_est)
+                                est.confidence if est.valid else 0.0, t, frame_age_s=age_est,
+                                turn_hint=getattr(est, "turn_hint", None))
                 ctrl_ms = 1000 * (time.perf_counter() - t1)
             if mode == "manual":
                 mc, mt = manual
