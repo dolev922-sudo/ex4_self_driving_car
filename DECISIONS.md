@@ -426,3 +426,13 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   0.6 -> 3/12 + 11/12 (10.33 s). Pure pursuit already cuts corners and the narrow camera view
   hides the exit, so moving to the inside leaves the road; no lap-time gain. Default **off**.
 - Not yet tested on the car.
+- 2026-12-22 hallway races `20261222_180736_car` / `180812_car`: the second start measured
+  0.229 (spread 0.186; whole pink sheet incl. margins) and drove into the mat corner within
+  2.5 s. `auto_width_max_spread` 0.25 -> 0.15: that start now falls back to the configured
+  width (`--road-width`), all earlier mat starts still pass (spreads 0.00-0.06).
+- Same day, first race (width 0.068): four turns passed by losing the road and turning at
+  full lock to the cued side; it stopped at a sharp **left** turn: the dash chain turned from
+  -30 deg to -85 deg over 0.08-0.16 m, but the quadratic path fit stayed near straight
+  (steering -0.1 to -0.19) and no opening cue fired. Left lock is the weak side (floor arcs:
+  R_rear ~0.2 m left vs ~0.08 m right, HARDWARE_FACTS section 5).
+

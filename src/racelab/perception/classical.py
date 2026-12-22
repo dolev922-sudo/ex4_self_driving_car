@@ -87,7 +87,7 @@ class DetectorParams:
     open_min_rows: int = 4
     auto_width_frames: int = 20         # frames with a good measurement (both edges, >= 5 rows)
     auto_width_max_frames: int = 90     # give up (fallback) after this many frames
-    auto_width_max_spread: float = 0.25  # (q75 - q25) / median of the per-frame widths
+    auto_width_max_spread: float = 0.15  # (q75 - q25) / median of the per-frame widths
     auto_width_limits_m: tuple[float, float] = (0.015, 0.40)
     min_points: int = 8
     track_gain: float = 0.6
