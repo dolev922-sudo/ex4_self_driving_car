@@ -103,6 +103,9 @@ class ControllerParams:
     # sharp turn seen on the dashed centre line (detector cue kind "chain", D-042)
     chain_memory_s: float = 1.5          # keep its side this long (road lost later -> turn that way)
     chain_trigger_m: float = 0.0         # >0: corner mode when the chain turn is this close
+    # mid-range traced turn (kind "line", D-044): the bend starts beyond the normal lookahead,
+    # so look this far along the path (rear axle, m) while such a turn is ahead (0 = off)
+    turn_lookahead_m: float = 0.0
     wide_entry_frac: float = 0.0         # approach a sharp turn this fraction of the half-width
     wide_entry_min_m: float = 0.10       # ... toward the outside, until the turn is this close
     wide_entry_sides: str = "both"       # "both", "left" or "right" (only for turns that way)
@@ -244,7 +247,11 @@ class PathController:
             cut = z_c <= self._hint[1]
             if cut.sum() >= 3:
                 x, z_c = x[cut], z_c[cut]
-        chain = self._hint is not None and len(self._hint) > 2 and self._hint[2] == "chain"
+        kind = self._hint[2] if self._hint is not None and len(self._hint) > 2 else ""
+        chain = kind == "chain"
+        # a turn seen on the dashes or on the traced mid-range lines (D-044) keeps its side
+        memo = kind in ("chain", "line")
+        self._turn_look = p.turn_lookahead_m if kind == "line" else 0.0
         trig = p.chain_trigger_m if chain else p.hint_trigger_m
         close = self._hint is not None and self._hint[1] <= trig
         if close:
@@ -263,7 +270,7 @@ class PathController:
             d = self._far_turn(x, z)
             if self._hint is not None:
                 d = self._hint[0]
-                if chain:
+                if memo:
                     self._chain_t, self._chain_dir = t, d
             if d != 0:
                 self._turn_dir, self._turn_t = d, t
@@ -274,7 +281,7 @@ class PathController:
                   or t - self._turn_t > p.corner_memory_s):
                 self._turn_dir = 0
             if self._chain_dir != 0 and (t - self._chain_t > p.chain_memory_s or (
-                    not chain and float(np.hypot(x, z).max()) >= p.corner_entry_vis_m)):
+                    not memo and float(np.hypot(x, z).max()) >= p.corner_entry_vis_m)):
                 self._chain_dir = 0             # timed out, or the road ahead is long again
             self._corner_t0 = None
         elif close and (self._corner_t0 is None or t - self._corner_t0 <= p.corner_max_s):

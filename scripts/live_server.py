@@ -41,6 +41,15 @@ def load_specs(learned: str | None = None) -> dict:
     return out
 
 
+def with_gains(specs: dict, name: str, items: list[str]) -> dict:
+    if items:
+        spec = dict(specs.get(name, {"name": name}))
+        spec["gains"] = {**spec.get("gains", {}), **parse_params(items, "--gain")}
+        specs[name] = spec
+        print(f"{name} gains: {spec['gains']}")
+    return specs
+
+
 def parse_params(items: list[str], flag: str = "--param") -> dict:
     out = {}
     for it in items:
@@ -71,6 +80,8 @@ def main() -> None:
                     help="car: raw throttle byte at normalized 1.0 (default profile: 138; >138 untested)")
     ap.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
                     help="override a ControllerParams field, e.g. corner_entry_mps=0.06 (repeatable)")
+    ap.add_argument("--gain", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a gain of the selected controller (e.g. lookahead_m=0.12)")
     ap.add_argument("--det-param", action="append", default=[], metavar="NAME=VALUE",
                     help="override a DetectorParams field, e.g. seed_inlier_update=1 (office mat)")
     ap.add_argument("--auto-width", action="store_true",
@@ -109,7 +120,8 @@ def main() -> None:
                             throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width, auto_width=a.auto_width,
                             controller_overrides=parse_params(a.param),
                             detector_overrides=parse_params(a.det_param, "--det-param"))
-        session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller, controller_specs=load_specs(a.learned))
+        session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller,
+                              controller_specs=with_gains(load_specs(a.learned), a.controller, a.gain))
     else:
         plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
@@ -117,7 +129,8 @@ def main() -> None:
                             throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width, auto_width=a.auto_width,
                             controller_overrides=parse_params(a.param),
                             detector_overrides=parse_params(a.det_param, "--det-param"))
-        session = LiveSession(plant, cfg, controller=a.controller, controller_specs=load_specs(a.learned))
+        session = LiveSession(plant, cfg, controller=a.controller,
+                              controller_specs=with_gains(load_specs(a.learned), a.controller, a.gain))
     token = None
     if a.host not in ("127.0.0.1", "localhost", "::1"):
         import secrets

@@ -29,6 +29,7 @@ import cv2
 import numpy as np
 
 from racelab.perception.camera import CameraModel
+from racelab.perception.line_trace import TraceParams, trace_mid_range
 
 
 @dataclass
@@ -52,7 +53,14 @@ class DetectorParams:
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
     dash_bridge_m: float = 0.0          # join dashed lines along the travel direction (0 = off)
-    seed_component_auto_frames: int = 0    # >0: dashed centre line seen this often -> seed_component (sim: worse, D-043)
+    seed_component_auto_frames: int = 0
+    # mid-range lines traced in the full-resolution image (D-044): the edge lines and the
+    # dashed centre line are followed beyond the near-range scan, so a curve at medium range
+    # bends the path and gives a turn cue (kind "line") instead of looking straight
+    line_trace: bool = False
+    trace_turn_deg: float = 45.0
+    trace_single_max_m: float = 0.15
+    trace_agree_frac: float = 0.35    # >0: dashed centre line seen this often -> seed_component (sim: worse, D-043)
     seed_component: bool = False        # keep only road cells connected to the patch in front of
                                         # the car: solid lines / kerbs act as walls (KI-41)
     search_m: float = 0.026              # re-acquire window around the previous centre
@@ -300,6 +308,8 @@ class ClassicalLaneDetector:
         else:
             self._dash_hits = 0
         chain = self._dash_chain(dashes, self._dashes_used) if n_dash else []
+        trace = None
+        trace_why: dict = {}
         chain_turn = _chain_turn(chain, p.dash_turn_deg) if len(chain) >= p.dash_chain_min else None
         if chain_turn is not None:
             th = self._turn_hint
@@ -330,7 +340,24 @@ class ClassicalLaneDetector:
         z_end = z_far if z_far is not None else self.p.z_min_m + 0.3 * (self.p.z_max_m - self.p.z_min_m)
         keep = self.zs <= z_end
         cxz = np.stack([center_x[keep], self.zs[keep]], axis=1)
-        if p.dash_chain_path and chain_turn is not None:
+        if p.line_trace and fitted is not None and conf >= p.min_valid_conf and self._mu is not None:
+            tp = TraceParams(turn_deg=p.trace_turn_deg, single_max_m=p.trace_single_max_m,
+                             agree_frac=p.trace_agree_frac)
+            near = cxz[cxz[:, 1] <= tp.seed_z[1]]
+            if len(near) >= 6:
+                h = near[-1] - near[-6]
+                if float(np.hypot(*h)) > 1e-6:
+                    trace = trace_mid_range(image_bgr, self.cam, float(self._mu[0]),
+                                            float(np.sqrt(self._cov[0, 0])), lefts, rights,
+                                            near[-1], h, self._width or 0.07, tp, trace_why)
+            if trace is not None:
+                cxz = np.vstack([near, trace.path[1:]])
+                if trace.turn is not None:
+                    th = self._turn_hint
+                    lt = (trace.turn[0], trace.turn[1], "line")
+                    if th is None or th[0] != lt[0] or lt[1] < th[1]:
+                        self._turn_hint = lt
+        if trace is None and p.dash_chain_path and chain_turn is not None:
             # sharp turn ahead: the fitted path (x as a polynomial of z) cannot bend sideways;
             # follow the chain of dash centres beyond the first dash instead
             cz0 = chain[0][1]
@@ -363,7 +390,10 @@ class ClassicalLaneDetector:
             road_width_m=self._width, seed_ok=seed_ok,
             debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
                    "both_rows": both, "rows_seen": rows_seen, "dashes": n_dash,
-                   "chain": len(chain), "chain_turn": chain_turn},
+                   "chain": len(chain), "chain_turn": chain_turn,
+                   "trace": None if trace is None else (trace.used, trace.turn),
+                   "trace_why": trace_why,
+                   "trace_px": [] if trace is None else trace.lines_px},
             turn_hint=self._turn_hint)
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)

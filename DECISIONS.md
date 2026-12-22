@@ -479,3 +479,27 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   centre at 12 cm differs by a median 0.1-2.3 mm (> 2 cm in 2-27 frames per race).
 - Tried and dropped: boundary type (thin line vs floor beyond the edge) - far lines blur in
   the bird's-eye grid, so real road also showed "floor" on both sides.
+
+## D-044 — Mid-range road read from the lines in the image (2026-12-22)
+- **Why:** on the pink mat the car turned in late. The camera is ~3 cm above the mat, so
+  0.12–0.4 m (model units) is ~70 image rows below the horizon. In the bird's-eye grid that
+  band smears into one blob, and the row scan (x as a function of z) drops rows where the
+  road runs sideways, so a medium-range curve looked straight (path ends ~0.27–0.31 m, dash
+  chain ~0.18 m). Tried and rejected: weaker quadratic ridge / temporal smoothing, looser
+  outlier threshold, marching the BEV region, relaxing the far-dash ring rule (no change).
+- **What:** `perception/line_trace.py` follows the left/right edge lines (seeded by the
+  near-range boundary at z 0.06–0.10) and the dashed centre line (seeded by the nearest dash,
+  started along the dash's own axis) step by step in the full-resolution image, projects them
+  to the ground, builds a centre path parallel to each line and keeps the samples where at
+  least two lines agree (one line alone: ≥ 0.06 m long, trusted 0.15 m). Checks: seam gap,
+  start direction vs the boundary, offset range, no stepping back down the image, junction
+  (run width), cut at 95° heading change. A turn past 45° gives a turn cue kind `"line"`
+  (controller keeps its side like a chain cue). `turn_lookahead_m` (PP) looks further along
+  the path while such a cue is ahead.
+- **Evidence:** real runs 20261222_203831/203539/203115/195854 — right-turn cue from
+  0.20 m ahead in the run-4 curve; replay steering +0.25…+0.5 where it was ~0 (with
+  `turn_lookahead_m=0.18`, `lookahead_m=0.12`). False cues remain only off-road. Detector
+  9–14 ms p50. Sim (12 class mat / 16 random / 12 narrow): baseline 11/16/12, trace only
+  11/16/12, trace + turn_lookahead 0.18: 11/15/11.
+- **Status:** opt-in (`--det-param line_trace=1`, `--param turn_lookahead_m=0.18`); defaults
+  unchanged until a real-car run confirms it.
