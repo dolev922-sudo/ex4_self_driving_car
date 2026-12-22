@@ -35,3 +35,42 @@ success; wins on laps/60 s). **M4 exit target ≥ 95 % clean races: not met — 
   finished 4/4 with compensation and 2/4 without.
 - Zero safety faults and 0.03 % perception+control deadline misses (> 50 ms) under a
   16-process load.
+
+## Benchmark v2 at the real scale (2026-12-21, D-031)
+Same suite design and ranking policy, after the scale fix (road 0.12-0.16 m, camera
+effective height 0.0209 m, tracks 1.2 x 0.8 m, min radius 0.15 m). Re-tuned: 24 candidates x
+16 tuning scenarios per controller; held-out: 50 scenarios (seeds 10000-10049). Sim only.
+Raw output: `recordings/benchmark/20261221_141835/` (not in git). Wall time 1085 s.
+
+| rank | controller | safety viol. | clean races | first-lap success | valid laps / 60 s | mean best lap (s) |
+|---|---|---|---|---|---|---|
+| 1 | pure_pursuit | 0 | 92.0 % | 96.0 % | 3.50 | 14.76 |
+| 2 | pid | 0 | 80.0 % | 94.0 % | 4.20 | 11.41 |
+| 3 | mpc | 0 | 74.0 % | 84.0 % | 3.88 | 10.67 |
+
+All failures are departures. The v1 numbers (PID/MPC 94 %) were measured at the wrong
+scale and are superseded. Class mat at 0.14 m (latency 0.15 s, 2 laps): all three
+controllers leave the road in the first lap - the mat's tightest turns (R = 0.049 m left,
+0.061 m right on the centreline) are below the sim car's kinematic minimum (0.089 m at the
+PROVISIONAL 25 deg lock). Kinematically, R = 0.049 m needs ~40 deg of lock; a path that
+uses the full road width (R ~ 0.08 m, rough estimate) needs ~27 deg.
+
+### v2 + corner mode (2026-12-21, KI-37)
+Same tuned specs (`configs/controllers/*.json`), corner mode on (armed only when the
+visible path is < 0.25 m and bends > 30 deg at its far end). Sim only.
+
+Held-out procedural suite (`recordings/benchmark/20261221_150627/`):
+
+| controller | clean (no corner mode) | clean (corner mode) | laps / 60 s |
+|---|---|---|---|
+| pure_pursuit | 92 % | **94 %** | 3.54 |
+| pid | 80 % | 86 % | 4.26 |
+| mpc | 74 % | 68 % | 3.76 |
+
+Class mat, nominal car (25 deg lock, latency 0.15 s, default colours): Pure Pursuit 2 clean
+laps, 25.3 s and 25.5 s (before: departure in lap 1). Class mat, 50 randomised scenarios
+(`recordings/benchmark/20261221_150437/`): clean 8-12 % only. Over the 150 races, the
+steering lock dominates: races reaching >= 1 lap were 3/75 with min lock 20-23 deg, 9/54
+with 23-26 deg, 13/21 with 26-30 deg; random colours 6/81 vs default colours 19/69; latency
+0.08-0.30 s had little effect. (An earlier corner-mode variant without the visibility
+condition lowered the procedural results to 86 / 70 / 62 %.)

@@ -4,7 +4,8 @@
         meta.json        config snapshot: plant, controller spec, perception, session
                          config, camera / vehicle profile, git revision, start/end, result
         race.csv         assignment format: time,frame,wheel,speed (one row per frame)
-        telemetry.csv    + steering, throttle, confidence, valid, state, mode, lap, on_road
+        telemetry.csv    + steering, throttle, confidence, valid, state, mode, lap, on_road,
+                         frame_age_ms, perception_ms, control_ms, loop_hz (latency breakdown)
         original.mp4     camera frames as received
         overlay.mp4      frames with the lane overlay (what the Live page shows)
 
@@ -28,7 +29,8 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[3]
 RACES_DIR = ROOT / "recordings" / "races"
 TELEMETRY_COLS = ["time", "frame", "wheel", "speed", "steering", "throttle", "confidence", "valid",
-                  "state", "mode", "laps", "on_road"]
+                  "state", "mode", "laps", "on_road", "frame_age_ms", "perception_ms", "control_ms",
+                  "loop_hz"]
 
 
 class _VideoWriter:
@@ -139,7 +141,10 @@ class RaceRecorder:
                    f"{tel.get('steering', 0):.3f}", f"{tel.get('throttle', 0):.3f}",
                    f"{tel.get('confidence', 0):.3f}", str(int(bool(tel.get('valid', False)))),
                    str(tel.get("state", "")), str(tel.get("mode", "")), str(tel.get("laps", "")),
-                   str(tel.get("on_road", ""))]
+                   str(tel.get("on_road", "")),
+                   "" if tel.get("frame_age_ms") is None else str(tel.get("frame_age_ms")),
+                   str(tel.get("perception_ms", "")), str(tel.get("control_ms", "")),
+                   str(tel.get("loop_hz", ""))]
             self._tel.write(",".join(row) + "\n")
             if self.video:
                 for name, img in (("original", orig), ("overlay", ovl)):

@@ -113,3 +113,140 @@ Not present in the repository or uploads (only the assignment PDF was provided):
 ## Open questions for the owner
 
 See `PROJECT_STATUS.md §Questions`.
+
+## KI-36 · 2026-12-21 · Open — Measured road width (0.12-0.16 m) is ~half the video estimate
+- The owner measured the whole road (edge to edge) at 0.12-0.16 m. The camera model
+  (lens height 32 mm, equidistant 120 deg, horizon 0.555 H) reads ~0.24-0.27 m from the
+  videos. Ground distances in that model scale linearly with the lens height, so the model's
+  metres are ~1.7-1.9x too large somewhere: lens height, FOV axis/model, pitch, or the
+  videos were recorded on a different (larger) mat. Unresolved; the checkerboard
+  calibration (PROJECT_PLAN calibration step 6) or a known-size object in the video settles it.
+- `tracks/class_mat.json` was rebuilt at 0.14 m (length 4.60 m). At that scale the tightest
+  turns are R = 0.049 m (left) and 0.061 m (right) on the centreline, while the sim car
+  needs >= 0.116 m (kinematic 0.089 m at the PROVISIONAL 25 deg lock, x1.3 margin) →
+  feasibility check fails. The real steering angles in degrees (still unmeasured) decide
+  whether the car can take the hairpins at all, possibly only by using the full road width.
+- Sim results on the class mat recorded before 2026-12-21 (M5/M7) are at the old 0.27 m scale.
+- Update 2026-12-21: same mat confirmed by the owner. On both videos the model reads a
+  median road width of 0.21-0.22 m, so the camera model's ground scale must shrink by ~0.65
+  (lens height 32 mm → ~21 mm effective, or an equivalent FOV/pitch correction). Every
+  metric parameter of the detector, the controllers, the generator and the benchmark was
+  tuned at the old scale; fixing it means re-tuning and re-running the benchmark (M9).
+- The car in the owner's videos may have had stronger steering than the owner's car, so
+  the hairpins are not proof that the owner's car can make them.
+- Fixed 2026-12-21 (D-031): effective camera height 0.0209 m, all metric parameters rescaled,
+  controllers re-tuned, benchmark v2 (PP 92 %, PID 80 %, MPC 74 % clean, sim). Still open:
+  the physical cause of the scale error, and the class mat at 0.14 m, where all three
+  controllers leave the road in lap 1 in sim (turns tighter than the car's assumed lock).
+
+## KI-37 · 2026-12-21 · Open — Class mat: the camera loses the road in the tight turns
+- Owner test 2026-12-21: driven by hand with the phone app at full lock and very low
+  speed, the real car makes the tightest hairpin on the real mat without leaving the road.
+- Sim at the real scale (Pure Pursuit, latency 0.15 s): the run leaves the road at
+  s ~ 0.7 m, the first tight turn (R = 0.052 m on the centreline), at 25 deg lock. With 30-40 deg
+  lock the result is the same; with a 0.25 m/s speed cap the car stops at that turn
+  (perception 'lost' in 1126 of 1197 cycles) and never finishes a lap. Frames show why:
+  near the turn the 32 mm-high camera sees the outer kerb, and the continuation of the road
+  is outside the view or only at the image edge, so the detector loses it; the turn starts
+  too late.
+- Update 2026-12-21: corner mode added to the shared controller pipeline (D-032). Nominal
+  class mat in sim: 2 clean laps of ~25 s. Randomised class mat: success depends mostly on
+  the steering lock (13/21 races reach a lap at >= 26 deg, 3/75 at 20-23 deg) and on the
+  colours, so the real lock in degrees is now the key measurement.
+- Not a steering-lock problem alone. Needs a tight-corner behaviour (slow down when the
+  visible road ends, turn at full lock towards the side where the road continues, re-acquire)
+  or a map-based prior of the known mat. Steering angles in degrees are still unmeasured.
+
+## KI-38 · 2026-12-21 · Open — Floor throttle dead zone is much larger than modelled
+- Circle test on the floor: normalized throttle 0.4 (raw 132) barely moved the car. The
+  controller's nominal model and the simulator assume a dead zone of 0.08, so their low
+  speeds (corner crawl 0.12 m/s → throttle ~0.2) would not move the real car at all.
+- Next: re-run the circle test from throttle 0.6 upward (+ key) to find the first throttle
+  that drives on the floor, then set `throttle_dead_zone` in the controller model and the
+  sim from it. The profile maps normalized 1.0 to raw 138 (instructor forward 0x8A).
+
+## KI-39 · 2026-12-21 · Open (constraint) — No internet while the laptop is on the car Wi-Fi
+- The car's Wi-Fi gives no internet, and the owner has no USB tethering, Ethernet or second
+  Wi-Fi adapter. Claude cannot help live during any hardware session.
+- Rule: every hardware test is a script that runs on its own (no Claude), is started with a
+  single command, and writes its results to a file (JSON/CSV) under `recordings/<test>/`
+  (git-ignored; the existing scripts already do this: `stand_tests/`, `latency/`, `races/`).
+  The owner runs it, switches back to the home Wi-Fi, and Claude reads the files.
+- The race itself runs fully offline (live server, perception and control on the laptop).
+- KI-38 follow-up (2026-12-21): `live_server.py --throttle-dead-zone X` overrides the controller model's dead
+  zone for the live run (the simulator plant keeps 0.08, so a sim session with a large
+  override drives too fast). First mat runs use 0.55 (floor: 0.4 barely moved, 0.6 slow).
+- KI-38 follow-up (2026-12-21): first autonomous mat runs (`recordings/races/20261221_191137_car`,
+  `..._191213_car`; dead zone 0.55, max throttle 0.8) commanded at most normalized 0.72 =
+  raw 135; owner: too slow to complete the track. The 0-1 range spans only raw 128-138 (the
+  instructor's forward value), so the controller has ~5 usable steps on the floor.
+  `live_server.py --throttle-raw-max N` (car only, N <= 200) widens it; raw > 138 is
+  untested on this car - test in Manual first.
+
+## KI-40 · 2026-12-21 · Fixed — Autonomous mode never moved: road colour model stuck from the floor
+- Real-car races `recordings/races/20261221_1923*_car` / `..._192416_car`: in Autonomous the
+  detector reported confidence 0 on every frame, so the controller held throttle 0. The colour
+  model had been seeded while the car sat on the office floor; a new seed only updates the
+  model if it agrees with the old one, so it never re-learned the white road.
+- Fix: the live session resets the detector at every Start (the car must stand on the road
+  when Start is pressed). Replaying the same videos with a fresh detector: 100 % valid
+  (`192357`), 85 % (`192416`).
+- Observed: this mat is a white road with black edges and a black dashed centre line; the
+  detector follows one lane (tracked width at the 0.10 m lower clamp). Whether the owner wants
+  lane or full-road driving is open.
+- KI-38/KI-40 follow-up (2026-12-21, race `20261221_194302_car`, second mat, `baf28ec`): Autonomous
+  now drives (valid 86 %), but the speed planner held normalized 0.53 = raw ~140 (latency cap
+  ~0.28 m/s in the nominal model) and the owner reports "very slow". The car stopped before a
+  ~90 deg left turn: the row-scan path runs straight to the outer edge, steering stays ~0,
+  confidence drops to ~0.2 and the controller stops (corner mode needs a bent path end, which
+  the detector never produced). Next: wider raw range (`--throttle-raw-max 170
+  --throttle-dead-zone 0.15`), and a turn cue for sharp turns, tested offline on this video.
+- KI-38 follow-up (2026-12-21): `stand_test.py --i-confirm-safe-environment speed` drives
+  straight runs at fixed raw throttle values (default 134,136,138,140,145,150,160; 2 s each)
+  and asks for the distance in cm after each run -> speed table for `NominalModel` (not run yet).
+
+## KI-41 · 2026-12-21 · Open — Office mat: detector drifts into the white margin outside the edge line
+- Race `recordings/races/20261221_204111_car` (D-036 settings): valid 47 %, repeated stops at
+  the outer edge of turns. The whole sheet is white, so the colour mask also accepts the white
+  margin between the solid edge line and the paper edge (and the floor-coloured gaps); in turns
+  the row tracker moves into that margin or towards the paper edge. Many frames also have
+  hands/feet in view.
+- Next: owner records a slow **manual** lap of the whole track (Live page, Manual mode; the
+  race recorder saves video + telemetry) so perception can be developed offline on every
+  turn; a line-based boundary model (dark lines as road edges) is the likely fix.
+- 2026-12-21 (D-038, partly addressed, not yet tested on the car): race `20261221_210832_car`
+  showed a second cause - a black edge line entering the seed patch widened the colour model
+  (L variance x9) and the floor became "road" (mask 75 % of the BEV). Mitigation, opt-in per
+  mat (`--det-param seed_inlier_update=1`): when < 90 % of the seed patch matches, the model
+  updates only from the matching pixels. Defaults unchanged because it lowered the sim
+  class-mat robustness (see D-038). The owner declined the manual lap; validation is on the
+  recorded races + class videos + sim. Still open: a boundary model that treats solid lines as
+  walls without cutting roads that have a solid centre line.
+
+## KI-42 · 2026-12-22 · Open — No racing line: the car drives the centre line
+- Owner wants out-in-out lines (wide entry, inside apex). A corridor min-curvature line is
+  implemented (`--param racing_frac=0.3`) but lost 5/12 class-mat sim runs with no lap-time
+  gain (D-041): the camera sees too little of the turn exit to plan a line through it.
+- Possible next steps: speed planning on the visible curvature is the main lap-time lever;
+  a racing line would need a longer view (higher/tilted camera) or a track memory from lap 1.
+
+## KI-43 · 2026-12-22 · Open — Weak left steering limits left hairpins
+- Floor arcs (HARDWARE_FACTS section 5): R_rear ~0.19-0.22 m left vs ~0.07-0.09 m right;
+  raw left lock 64 (wheels stop moving below ~56-60). Sharp left turns on the mats may be
+  physically too tight. Software: chain cue + corner mode (D-042); optional
+  `--param wide_entry_frac=0.5 --param wide_entry_sides=left` (untested on the car).
+- Owner check: mechanical steering trim / servo horn position (hypothesis H-STEER-1).
+
+
+## KI-44 · 2026-12-22 · Open — Camera model reads ~0.73 of real distances
+- Pink mat road: 11.2 cm line-to-line in the photo (scale from the car length), 8.1 cm in the
+  camera model. The class-mat calibration (D-0xx, road 0.14 m) set the effective camera height.
+- All live parameters are tuned in these model units, so the pink simulator runs in model units
+  too (`make_pink_mat_track.py --model-scale 0.73`). The controller's nominal wheelbase (real
+  0.0416 m) is therefore ~1.37x too long relative to the perceived geometry.
+- Fix later (one change, then re-tune): camera effective height x1.37.
+
+## KI-45 · 2026-12-22 · Open — Live page video slows perception
+- With the browser Live page open, perception took 33–41 ms p50 (p95 136–209 ms, loop 18 Hz);
+  closed: 15–20 ms p50 (32 Hz). The MJPEG overlay encoding competes with the detector
+  (same process). For autonomous runs keep the page closed or lower its frame rate.

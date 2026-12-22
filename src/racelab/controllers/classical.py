@@ -36,7 +36,8 @@ class PurePursuitController(PathController):
         super().__init__(params)
 
     def _steer(self, x, z, v, t):
-        L = max(self.g.min_lookahead_m, self.g.lookahead_m + self.g.lookahead_per_mps * v)
+        L = max(self.g.min_lookahead_m, self.g.lookahead_m + self.g.lookahead_per_mps * v,
+                getattr(self, "_turn_look", 0.0))
         tgt = point_at_distance(x, z, L)
         if tgt is None:
             return 0.0, 0.0, None

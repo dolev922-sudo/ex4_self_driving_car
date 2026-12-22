@@ -13,6 +13,13 @@ camera ground frame, its confidence, the controller clock and an *estimated* fra
 4. speed planner - curvature-limited speed, braking distance, confidence and latency caps;
 5. normalized command mapping + rate limits.
 
+Tight corners (class mat, KI-37): the 32 mm-high camera loses the road in hairpins. If
+the last good path was bending away at its far end and the path is then lost, the
+controller enters *corner mode*: full lock towards that side at a crawl, for at most
+``corner_max_s``, until the road is seen again (status ``corner``). While such a turn is
+visible ahead, the speed is capped at ``corner_entry_mps`` so the car arrives slowly - what
+a driver does by hand.
+
 Nominal-model parameters are calibration values with a status, not constants.
 """
 
@@ -70,10 +77,66 @@ class ControllerParams:
     a_brake: float = 1.5                 # ASSUMPTION (m/s²)
     latency_speed_k: float = 0.09        # v <= k / total latency (m); 0 = off
     conf_full_speed: float = 0.6
+    conf_speed_floor: float = 0.5        # speed factor at confidence 0 (was 0: noisy conf -> jerky speed)
+    speed_tau_up_s: float = 0.5          # low-pass on the planned speed (real run 2026-12-21: jerky)
+    speed_tau_down_s: float = 0.15       # slowing down reacts faster than speeding up
+    vis_speed_k: float = 1.5             # v <= k * (visible path length - vis_margin_m): slow
+    vis_margin_m: float = 0.04           # down when the road ahead gets short (turn coming)
     # output shaping
     steer_rate_per_s: float = 6.0
     throttle_rate_per_s: float = 2.0
     history_s: float = 1.5
+    # tight-corner behaviour (KI-37)
+    corner_enable: bool = True
+    corner_heading_deg: float = 8.0      # far-end path heading that counts as a turn (real run 2026-12-21: ~7-13 deg; sim hairpins larger)
+    corner_memory_s: float = 0.5         # keep a detected turn this long through frames that miss it
+    corner_speed_mps: float = 0.12       # crawl speed at full lock
+    corner_min_throttle: float = 0.0     # >0: at least this throttle at full lock (the real car
+                                         # stalled at lock with 0.46 and moved with 0.5, D-046)
+    corner_max_s: float = 4.0            # then give up -> lost (stop)
+    corner_entry_vis_m: float = 0.25     # a turn ending within this distance ...
+    corner_entry_mps: float = 0.20       # ... caps the approach speed
+    # sharp-turn cue from the detector (D-040: the road opens to one side ahead)
+    hint_enable: bool = True
+    hint_slow_m: float = 0.30            # opening closer than this (camera z): approach speed cap
+    hint_trigger_m: float = 0.0          # >0: forced corner mode when the opening is this close (sim class mat: worse, D-040)
+    hint_hold_s: float = 0.6             # keep turning this long after the opening left the view
+    hint_cut_path: bool = False          # drop path points beyond the opening (sim: worse, D-040)
+    # sharp turn seen on the dashed centre line (detector cue kind "chain", D-042)
+    chain_memory_s: float = 1.5          # keep its side this long (road lost later -> turn that way)
+    chain_trigger_m: float = 0.0         # >0: corner mode when the chain turn is this close
+    # mid-range traced turn (kind "line", D-044): the bend starts beyond the normal lookahead,
+    # so look this far along the path (rear axle, m) while such a turn is ahead (0 = off)
+    turn_lookahead_m: float = 0.0
+    # turn commitment (D-045): once a corner (full lock) starts, keep turning until the car is
+    # back on a road - centred and aligned - instead of straightening as soon as any road is
+    # seen (real U-turn, 2026-12-22: it straightened early and cut across). Timeout corner_max_s
+    # -> stop (no auto-resume).
+    commit_enable: bool = False
+    commit_min_conf: float = 0.6
+    commit_off_m: float = 0.02           # road centre this close to the car (camera z ~0.06 m)
+    commit_head_deg: float = 25.0        # road heading this close to the car's axis
+    # release on the dashed centre line only (D-046): a road seen across a U-turn passes the
+    # path check half way round (sim + real 2026-12-22); the dashes there run across the view
+    commit_release_dash: bool = False
+    commit_dash_off_m: float = 0.03      # dashed line within this of the car at z 0.06
+    commit_hint_memory_s: float = 0.5    # commit only to a side a turn cue gave this recently;
+                                         # a side guessed from the far end of a fading path does
+                                         # not commit (run 2026-12-22 21:44: wrong side, 4 s lock)
+    turn_lookahead_max_off_m: float = 0.015   # ... not when the path is this far towards the
+                                              # turn side (car on the outside of the bend: the
+                                              # normal lookahead corrects harder; on the inside,
+                                              # e.g. entering a U-turn, the long one turns in)
+    wide_entry_frac: float = 0.0         # approach a sharp turn this fraction of the half-width
+    wide_entry_min_m: float = 0.10       # ... toward the outside, until the turn is this close
+    wide_entry_sides: str = "both"       # "both", "left" or "right" (only for turns that way)
+    # racing line (D-041): follow the smoothest path inside a corridor of +-racing_frac * half
+    # the road width around the centre line (0 = off). Sharp turns: wide in, inside apex, wide
+    # out; gentle turns: small deviation. The car starts the line from where it is.
+    racing_frac: float = 0.0
+    racing_points: int = 16
+    racing_max_kappa: float = 4.0        # tighter visible curve (1/m) or a turn cue -> centre line
+    racing_iters: int = 200
 
 
 @dataclass(frozen=True)
@@ -110,10 +173,50 @@ class PathController:
         self._t_last: float | None = None
         self._v_hat = 0.0
         self._good: tuple[float, np.ndarray, np.ndarray] | None = None   # t, x, z (rear axle frame at t)
+        self._turn_dir = 0          # -1 left / +1 right: far end of the last good path bends away
+        self._corner_t0: float | None = None
+        self._turn_t = -1e9
+        self._hint: tuple[int, float] | None = None
+        self._road_w: float | None = None
+        self._hint_close_t = -1e9
+        self._hint_dir = 0
+        self._chain_t = -1e9
+        self._chain_dir = 0
+        self._commit_dir = 0
+        self._commit_t0 = -1e9
+        self._gave_up = False
+        self._cue_t = -1e9          # last time a turn cue (hint) set the turn side       # a committed turn timed out: stay stopped until reset
+        self._v_s: float | None = None
+        self._v_t: float | None = None
         self._reset_impl()
 
     def _reset_impl(self) -> None:
         pass
+
+    def _start_commit(self, t: float) -> None:
+        if (self.p.commit_enable and self._commit_dir == 0 and self._turn_dir != 0
+                and t - self._cue_t <= self.p.commit_hint_memory_s):
+            self._commit_dir = self._turn_dir
+            self._commit_t0 = self._corner_t0 if self._corner_t0 is not None else t
+
+    def _back_on_road(self, x: np.ndarray, z_cam: np.ndarray, confidence: float) -> bool:
+        """The car is over a road again: centred on it and pointing along it."""
+        p = self.p
+        if p.commit_release_dash:
+            cl = self._centre_line
+            if cl is None or cl[2] < 2 or abs(cl[0]) > p.commit_dash_off_m:
+                return False
+            # aligned, or already turned past it (the line now points to the other side)
+            return abs(cl[1]) <= p.commit_head_deg or cl[1] * self._commit_dir < 0
+        if confidence < p.commit_min_conf or x.size < 3:
+            return False
+        near = (z_cam >= 0.02) & (z_cam <= 0.10)
+        if near.sum() < 3 or np.ptp(z_cam[near]) < 0.03:
+            return False
+        b, a = np.polyfit(z_cam[near], x[near], 1)
+        x06 = a + b * 0.06
+        head = math.degrees(math.atan(b))
+        return abs(x06) <= p.commit_off_m and abs(head) <= p.commit_head_deg
 
     # ------------------------------------------------------------------ model
     def _speed_at(self, t: float) -> float:
@@ -178,22 +281,109 @@ class PathController:
 
     # ------------------------------------------------------------------ main
     def step(self, x_cam: np.ndarray, z_cam: np.ndarray, confidence: float, t: float,
-             frame_age_s: float | None = None) -> ControlOutput:
+             frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None,
+             road_width: float | None = None,
+             centre_line: tuple[float, float, int] | None = None) -> ControlOutput:
         p, m = self.p, self.p.model
+        self._centre_line = centre_line
         age = p.video_latency_s if frame_age_s is None else frame_age_s
         t_cap = t - age
         x = np.asarray(x_cam, float)
-        z = np.asarray(z_cam, float) + m.camera_ahead_m
+        z_c = np.asarray(z_cam, float)
+        hint = turn_hint if (p.hint_enable and p.corner_enable and confidence >= p.min_confidence) else None
+        self._hint = hint if hint is not None and hint[1] <= p.hint_slow_m else None
+        if road_width:
+            self._road_w = float(road_width)
+        if self._hint is not None and p.hint_cut_path:
+            # the road opens to one side at z_open: the path beyond is not the road -> cut it
+            cut = z_c <= self._hint[1]
+            if cut.sum() >= 3:
+                x, z_c = x[cut], z_c[cut]
+        kind = self._hint[2] if self._hint is not None and len(self._hint) > 2 else ""
+        chain = kind == "chain"
+        # a turn seen on the dashes or on the traced mid-range lines (D-044) keeps its side
+        memo = kind in ("chain", "line")
+        self._turn_look = 0.0
+        if memo and p.turn_lookahead_m > 0 and x.size >= 3:
+            k = int(np.argmin(np.abs(z_c - 0.06)))
+            if self._hint[0] * float(x[k]) <= p.turn_lookahead_max_off_m:
+                self._turn_look = p.turn_lookahead_m
+        trig = p.chain_trigger_m if chain else p.hint_trigger_m
+        close = self._hint is not None and self._hint[1] <= trig
+        if close:
+            self._hint_close_t, self._hint_dir = t, self._hint[0]
+        elif self._hint_dir != 0 and t - self._hint_close_t <= p.hint_hold_s and (
+                self._hint is None or self._hint[0] == self._hint_dir):
+            close = True        # the opening passed below the view: finish the turn
+        else:
+            self._hint_dir = 0
+        z = z_c + m.camera_ahead_m
         ok = np.isfinite(x) & np.isfinite(z)
         x, z = x[ok], z[ok]
         status = "ok"
-        if confidence >= p.min_confidence and x.size >= 3:
+        if self._gave_up or (p.commit_enable and self._commit_dir != 0
+                             and t - self._commit_t0 > p.corner_max_s):
+            self._gave_up = True                          # stop; only a reset (re-arm) resumes
+            self._commit_dir = self._turn_dir = 0
+            out = self._shape(Command(self._last.steering, 0.0), t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, 0.0, "lost")
+        if p.commit_enable and self._commit_dir != 0:
+            if self._back_on_road(x, z - m.camera_ahead_m, confidence):
+                self._commit_dir = 0                      # back on the road: track it again
+                close = False
+                self._hint_dir = 0
+            else:
+                cmd = Command(float(self._commit_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
+                out = self._shape(cmd, t)
+                self._record(t, out)
+                return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "commit")
+        if confidence >= p.min_confidence and x.size >= 3 and not close:
             self._good = (t_cap, x, z)
+            d = self._far_turn(x, z)
+            if self._hint is not None:
+                d = self._hint[0]
+                self._cue_t = t
+                if memo:
+                    self._chain_t, self._chain_dir = t, d
+            if d != 0:
+                self._turn_dir, self._turn_t = d, t
+            elif (self._chain_dir != 0 and t - self._chain_t <= p.chain_memory_s
+                  and float(np.hypot(x, z).max()) < p.corner_entry_vis_m):
+                self._turn_dir = self._chain_dir      # sharp turn seen on the dashes: keep its side
+            elif (float(np.hypot(x, z).max()) >= p.corner_entry_vis_m
+                  or t - self._turn_t > p.corner_memory_s):
+                self._turn_dir = 0
+            if self._chain_dir != 0 and (t - self._chain_t > p.chain_memory_s or (
+                    not memo and float(np.hypot(x, z).max()) >= p.corner_entry_vis_m)):
+                self._chain_dir = 0             # timed out, or the road ahead is long again
+            self._corner_t0 = None
+        elif close and (self._corner_t0 is None or t - self._corner_t0 <= p.corner_max_s):
+            self._turn_dir, self._turn_t = self._hint_dir, t
+            if self._corner_t0 is None:
+                self._corner_t0 = t
+            self._start_commit(t)
+            cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
+            out = self._shape(cmd, t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
+        elif p.corner_enable and self._turn_dir != 0:
+            if self._corner_t0 is None:
+                self._corner_t0 = t
+            if t - self._corner_t0 <= p.corner_max_s:
+                self._start_commit(t)
+                cmd = Command(float(self._turn_dir), max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps)))
+                out = self._shape(cmd, t)
+                self._record(t, out)
+                return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "corner")
+            status = "lost"
         elif self._good is not None and t - self._good[0] - age <= p.hold_s:
             t_cap, x, z = self._good
             status = "hold"
         else:
             status = "lost"
+        if status == "lost" and self._corner_t0 is not None and p.corner_enable:
+            self._turn_dir = 0      # corner timed out: stop, no auto-resume of corner mode
         if status == "lost":
             out = self._shape(Command(self._last.steering, 0.0), t)
             self._record(t, out)
@@ -207,27 +397,68 @@ class PathController:
             self._record(t, out)
             return ControlOutput(out, None, None, 0.0, 0.0, "lost")
         x, z = x[ahead], z[ahead]
+        if (p.wide_entry_frac > 0 and self._hint is not None and self._road_w
+                and self._hint[1] >= p.wide_entry_min_m
+                and (p.wide_entry_sides == "both"
+                     or (p.wide_entry_sides == "left") == (self._hint[0] < 0))):
+            # sharp turn ahead: keep to the outside so the turn has room (weak steering side)
+            x = x - self._hint[0] * p.wide_entry_frac * self._road_w / 2
+        if (p.racing_frac > 0 and self._road_w and x.size >= 4 and self._hint is None
+                and self._turn_dir == 0
+                and float(np.abs(_poly_curvature(x, z)).max()) < p.racing_max_kappa):
+            # pure pursuit already cuts corners: in hairpins the inside line would leave the road
+            x = racing_line(x, z, p.racing_frac * self._road_w / 2, p.racing_points, p.racing_iters)
         v_now = self._v_at_time(t + p.actuator_latency_s)
         delta, kappa, target = self._steer(x, z, v_now, t)
-        v_ref = self._plan_speed(x, z, confidence if status == "ok" else 0.0, status)
+        v_ref = self._smooth_speed(self._plan_speed(x, z, confidence if status == "ok" else 0.0, status), t)
         cmd = Command(m.steering_for(delta), m.throttle_for(v_ref))
         out = self._shape(cmd, t)
         self._record(t, out)
         return ControlOutput(out, np.stack([x, z], 1), target, kappa, v_ref, status)
+
+    def _smooth_speed(self, v: float, t: float) -> float:
+        """First-order low-pass on the planned speed; separate up/down time constants."""
+        if self._v_s is None or self._v_t is None:
+            self._v_s, self._v_t = v, t
+            return v
+        dt = max(0.0, t - self._v_t)
+        tau = self.p.speed_tau_up_s if v > self._v_s else self.p.speed_tau_down_s
+        a = 1.0 if tau <= 0 else min(1.0, dt / tau)
+        self._v_s += a * (v - self._v_s)
+        self._v_t = t
+        return self._v_s
 
     def _record(self, t: float, cmd: Command) -> None:
         self._hist.append((t, cmd))
         while self._hist and self._hist[0][0] < t - self.p.history_s:
             self._hist.popleft()
 
+    def _far_turn(self, x: np.ndarray, z: np.ndarray) -> int:
+        """-1/+1 if the visible path is short (< ``corner_entry_vis_m``) and its far end heads
+        more than ``corner_heading_deg`` left/right; else 0."""
+        if x.size < 3 or float(np.hypot(x, z).max()) > self.p.corner_entry_vis_m:
+            return 0            # the road is visible far ahead: an ordinary curve, not a hairpin
+        a, b, c = fit_path(x, z)
+        zf = float(z.max())
+        head = math.degrees(math.atan(b + 2 * c * zf))
+        if abs(head) < self.p.corner_heading_deg:
+            return 0
+        return 1 if head > 0 else -1
+
     def _plan_speed(self, x: np.ndarray, z: np.ndarray, confidence: float, status: str) -> float:
         p = self.p
         v = p.v_cap_mps
+        if p.corner_enable and self._turn_dir != 0 and x.size and float(np.hypot(x, z).max()) < p.corner_entry_vis_m:
+            v = min(v, p.corner_entry_mps)
+        if self._hint is not None:
+            v = min(v, p.corner_entry_mps)
         lat = p.video_latency_s + p.actuator_latency_s
         if p.latency_speed_k > 0 and lat > 0:
             v = min(v, p.latency_speed_k / lat)
         kap = np.abs(_poly_curvature(x, z))
         dist = np.hypot(x, z)
+        if p.vis_speed_k > 0 and dist.size:
+            v = min(v, max(p.corner_entry_mps, p.vis_speed_k * (float(dist.max()) - p.vis_margin_m)))
         v_curve = np.sqrt(p.a_lat_max / np.maximum(kap, 1e-6))
         # reach the curve speed at each point with a_brake from now
         v_allow = np.sqrt(v_curve ** 2 + 2 * p.a_brake * np.maximum(0.0, dist - 0.05))
@@ -235,7 +466,8 @@ class PathController:
         if status == "hold":
             v *= p.hold_speed_factor
         else:
-            v *= min(1.0, confidence / p.conf_full_speed)
+            f = min(1.0, confidence / p.conf_full_speed)
+            v *= p.conf_speed_floor + (1.0 - p.conf_speed_floor) * f
         return max(0.0, v)
 
     def _shape(self, cmd: Command, t: float) -> Command:
@@ -254,6 +486,29 @@ class PathController:
     def _steer(self, x: np.ndarray, z: np.ndarray, v: float, t: float):
         """Return (delta rad + right, requested curvature, target point or None)."""
         raise NotImplementedError
+
+
+def racing_line(x: np.ndarray, z: np.ndarray, half: float, n: int = 16, iters: int = 200) -> np.ndarray:
+    """Smoothest path (least squared second differences) with |x_rl - x| <= half, starting at
+    the car (x = 0 at z = 0) and ending on the centre line at the far end. Returns x_rl at z.
+
+    Min-curvature within a corridor gives the classic out-in-out line through sharp turns and
+    a small deviation in gentle ones. Projected Jacobi iterations on n resampled points."""
+    order = np.argsort(z)
+    zs, xs = z[order], x[order]
+    zq = np.linspace(zs[0], zs[-1], n)
+    xc = np.interp(zq, zs, xs)
+    zz = np.concatenate([[0.0], zq])
+    lo = np.concatenate([[0.0], xc - half])
+    hi = np.concatenate([[0.0], xc + half])
+    y = np.concatenate([[0.0], xc])
+    gl, gr = zz[1:-1] - zz[:-2], zz[2:] - zz[1:-1]
+    for _ in range(iters):
+        # point i on the straight line between its neighbours (uneven spacing), then clamp
+        mid = (y[:-2] * gr + y[2:] * gl) / (gl + gr)
+        y[1:-1] = np.clip(0.5 * y[1:-1] + 0.5 * mid, lo[1:-1], hi[1:-1])
+        y[-1] = xc[-1]
+    return np.clip(np.interp(z, zz, y), x - half, x + half)
 
 
 def point_at_distance(x: np.ndarray, z: np.ndarray, L: float) -> tuple[float, float] | None:

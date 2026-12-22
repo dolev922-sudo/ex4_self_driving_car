@@ -41,6 +41,25 @@ def load_specs(learned: str | None = None) -> dict:
     return out
 
 
+def with_gains(specs: dict, name: str, items: list[str]) -> dict:
+    if items:
+        spec = dict(specs.get(name, {"name": name}))
+        spec["gains"] = {**spec.get("gains", {}), **parse_params(items, "--gain")}
+        specs[name] = spec
+        print(f"{name} gains: {spec['gains']}")
+    return specs
+
+
+def parse_params(items: list[str], flag: str = "--param") -> dict:
+    out = {}
+    for it in items:
+        k, sep, v = it.partition("=")
+        if not sep:
+            sys.exit(f"{flag} expects NAME=VALUE, got {it!r}")
+        out[k.strip()] = float(v)
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     g = ap.add_mutually_exclusive_group()
@@ -53,7 +72,28 @@ def main() -> None:
     ap.add_argument("--latency", type=float, default=0.15, help="sim video latency / car latency estimate (s)")
     ap.add_argument("--backend", default="pyav", choices=["pyav", "opencv"])
     ap.add_argument("--bind-ip", default=None)
+    ap.add_argument("--rtsp-url", default=None, help="car video URL (default live/ch00_1)")
+    ap.add_argument("--rtsp-transport", choices=["udp", "tcp"], default=None, help="pyav only (default udp)")
+    ap.add_argument("--decoder-threads", type=int, default=None, help="pyav only (default 1 = lowest delay)")
     ap.add_argument("--max-throttle", type=float, default=None)
+    ap.add_argument("--throttle-raw-max", type=int, default=None,
+                    help="car: raw throttle byte at normalized 1.0 (default profile: 138; >138 untested)")
+    ap.add_argument("--steering-center-raw", type=int, default=None,
+                    help="car: raw steering byte for straight wheels (profile: 100, PROVISIONAL; "
+                         "owner 2026-12-22: steering 0 drifts left)")
+    ap.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a ControllerParams field, e.g. corner_entry_mps=0.06 (repeatable)")
+    ap.add_argument("--gain", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a gain of the selected controller (e.g. lookahead_m=0.12)")
+    ap.add_argument("--det-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a DetectorParams field, e.g. seed_inlier_update=1 (office mat)")
+    ap.add_argument("--auto-width", action="store_true",
+                    help="measure the road width at each Start (place the car centred on a straight); "
+                         "falls back to --road-width / the default if inconsistent")
+    ap.add_argument("--road-width", type=float, default=None,
+                    help="width (m) the detector tracks: class mat road 0.14 (default); white office mat lane ~0.09")
+    ap.add_argument("--throttle-dead-zone", type=float, default=None,
+                    help="controller model: normalized throttle where the car starts to move (KI-38)")
     ap.add_argument("--controller", default="pure_pursuit")
     ap.add_argument("--learned", default=None, help="M7 model (models/driving/*.npz) - adds 'learned' (experimental)")
     ap.add_argument("--no-record", action="store_true", help="do not write recordings/races/<id> per race")
@@ -68,15 +108,35 @@ def main() -> None:
         if input("Type CAR to connect to the real car (it starts DISARMED): ").strip() != "CAR":
             sys.exit("aborted")
         slot = LatestValue()
-        plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip)
+        src_opts = {}
+        if a.backend == "pyav":
+            if a.rtsp_transport:
+                src_opts["transport"] = a.rtsp_transport
+            if a.decoder_threads is not None:
+                src_opts["thread_count"] = a.decoder_threads
+        plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip, throttle_raw_max=a.throttle_raw_max,
+                         steering_center_raw=a.steering_center_raw,
+                         url=a.rtsp_url, source_options=src_opts)
+        print(f"steering raw: left {plant.profile.steering_raw(-1.0)}, centre "
+              f"{plant.profile.steering_center_raw}, right {plant.profile.steering_raw(1.0)}")
+        print(f"throttle: normalized 1.0 = raw {plant.profile.throttle(1.0)}, "
+              f"max-throttle cap = raw {plant.profile.throttle_raw(a.max_throttle if a.max_throttle is not None else 0.3)}")
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 0.3,
-                            video_latency_estimate_s=a.latency, record=not a.no_record)
-        session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller, controller_specs=load_specs(a.learned))
+                            video_latency_estimate_s=a.latency, record=not a.no_record,
+                            throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width, auto_width=a.auto_width,
+                            controller_overrides=parse_params(a.param),
+                            detector_overrides=parse_params(a.det_param, "--det-param"))
+        session = LiveSession(plant, cfg, command_slot=slot, controller=a.controller,
+                              controller_specs=with_gains(load_specs(a.learned), a.controller, a.gain))
     else:
         plant = SimPlant(seed=a.seed, video_latency=a.latency, oval_track=a.oval, track_file=a.track_file)
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 1.0,
-                            video_latency_estimate_s=a.latency, record=not a.no_record)
-        session = LiveSession(plant, cfg, controller=a.controller, controller_specs=load_specs(a.learned))
+                            video_latency_estimate_s=a.latency, record=not a.no_record,
+                            throttle_dead_zone=a.throttle_dead_zone, road_width_m=a.road_width, auto_width=a.auto_width,
+                            controller_overrides=parse_params(a.param),
+                            detector_overrides=parse_params(a.det_param, "--det-param"))
+        session = LiveSession(plant, cfg, controller=a.controller,
+                              controller_specs=with_gains(load_specs(a.learned), a.controller, a.gain))
     token = None
     if a.host not in ("127.0.0.1", "localhost", "::1"):
         import secrets

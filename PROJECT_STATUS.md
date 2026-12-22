@@ -8,15 +8,18 @@
 | M3 Simulation | ✅ approved (owner started M4) | 2026-12-16 |
 | M4 Classical driving | ✅ delivered — **awaiting owner approval** (sim target 95 % not met: 94 %) | 2026-12-16 |
 | M5 Track Studio | ✅ delivered — **awaiting owner approval** (class mat traced; image import fails on the class photo, KI-26) | 2026-12-18 |
-| M6 Perception AI | 🟨 delivered — **awaiting owner approval**; synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
-| M7 Driving AI | ✅ delivered — **awaiting owner approval**; learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
+| M6 Perception AI | 🧊 frozen by owner (D-030); delivered, synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
+| M7 Driving AI | 🧊 frozen by owner (D-030); delivered, learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
 | M8 Web application | ✅ delivered — **awaiting owner approval**; Playwright smoke tests pass on desktop + phone (sim); not yet tried on a real phone or with the real car | 2026-12-18 |
-| M9–M10 | ⬜ not started | |
+| M9–M10 | 🟨 M9 started 2026-12-21: real-scale fix (road 0.12-0.16 m measured, D-031), re-tune + benchmark v2 (Pure Pursuit 92 % clean, sim); owner drove the hairpin by hand (slow, full lock) → corner mode (D-032): class mat 2 clean laps ~25 s in sim (nominal car); success depends on the real steering lock → **measure the lock in degrees, then first slow autonomous run on the mat** | 2026-12-21 |
 
 ## M8 summary (2026-12-18, local session)
 
 M1–M7 were merged into `main` (PR #3, merge commit `6b143ce`) at the owner's request
-before M8 was committed.
+before M8 was committed; M8 followed in merge commit `7b2301f` (2026-12-18).
+
+Owner decision 2026-12-18 (D-030): AI work (M6/M7) is frozen; the next focus is M9,
+physical laps on the mat with classical perception + PID/MPC.
 
 ### Delivered
 - **One app, four pages with shared navigation:** Live (`/`), Dashboard (`/dashboard`),
@@ -448,6 +451,13 @@ successfully in the container. No product code exists yet.
   with `pip install -e .[video,dev]` (PyAV 19.1.0 works; OpenCV + PyAV backends dry-run OK).
 - Physical stand tests: approved, but the laptop was on home Wi-Fi (10.0.0.19) — the car
   was not connected, so **none were run**. They need the owner at the car (STAND prompt).
+
+## Working constraints (2026-12-21, from the cloud session)
+- No internet while the laptop is on the car Wi-Fi (KI-39): every hardware test is a
+  one-command script that runs without Claude and writes JSON/CSV under `recordings/`;
+  the owner switches back to home Wi-Fi and Claude reads the results. The race runs offline.
+- Latency follow-up items and the Windows pre-run checklist: ARCHITECTURE §5, PROJECT_PLAN M1.
+- Lane detection on a horizon ROI downscaled to ~320 px: D-033 (accepted, not implemented).
 
 ## Questions for the owner (open)
 

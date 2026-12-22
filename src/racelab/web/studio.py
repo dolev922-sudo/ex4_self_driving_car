@@ -177,7 +177,7 @@ def create_studio_router(tracks_dir: Path = TRACKS_DIR) -> APIRouter:
             size = body.get("size", (1.6, 1.1))
             p = StudioGenParams(family=str(body.get("family", "fillet")),
                                 difficulty=float(body.get("difficulty", 0.5)),
-                                width=float(body.get("width", 0.27)),
+                                width=float(body.get("width", 0.14)),
                                 size=(float(size[0]), float(size[1])),
                                 clockwise=bool(body.get("clockwise", False)),
                                 random_style=bool(body.get("random_style", False)))

@@ -1,6 +1,6 @@
 # Project Plan — Autonomous Racing Lab (Ex4)
 
-Status: **M8 web app delivered (awaiting owner approval); M1–M7 merged to main (PR #3); M6 + M7 delivered (M6 real-frame metric needs owner labels); M1 stand tests done (2026-12-17); M2 overlays awaiting review; physical laps pending (M9).** Every milestone ends with tests,
+Status: **AI work (M6/M7) frozen by owner (D-030), focus is M9 physical laps; M1–M8 merged to main (`7b2301f`); M8 web app delivered (awaiting owner approval); M1–M7 merged to main (PR #3); M6 + M7 delivered (M6 real-frame metric needs owner labels); M1 stand tests done (2026-12-17); M2 overlays awaiting review; physical laps pending (M9).** Every milestone ends with tests,
 documentation updates, a commit and a stop for owner approval.
 
 ## Priority classes
@@ -26,7 +26,7 @@ documentation updates, a commit and a stop for owner approval.
 | # | Milestone | Key outputs | Exit criteria |
 |---|---|---|---|
 | 0 | Research & planning | this plan, SRS, review, registers | owner approval |
-| 1 | Hardware comms & latency | `racelab.hardware` (codec, heartbeat sink, mock car), RTSP backends + glass-to-glass tool, safety supervisor v1, differential UDP test tool, CLI drive test | unit tests green; mock HIL green; **owner-run** stand tests: packets move wheels, failsafe behaviour recorded, latency table per backend |
+| 1 | Hardware comms & latency | `racelab.hardware` (codec, heartbeat sink, mock car), RTSP backends + glass-to-glass tool, safety supervisor v1, differential UDP test tool, CLI drive test | unit tests green; mock HIL green; **owner-run** stand tests: packets move wheels, failsafe behaviour recorded, latency table per backend. Follow-up (2026-12-21, not yet run): UDP vs TCP, decoder threading, display decoupled from control, NVDEC measure-only, read-only check for a second RTSP stream (ARCHITECTURE §5) |
 | 2 | Recorded video processing | file source (PTS), classical perception, Pure-Pursuit recommendation, overlay MP4 + CSV | runs on supplied real track videos at ≥20 FPS; overlay reviewed by owner; CSV rows == frames |
 | 3 | Simulation | vehicle model, planar renderer, camera artefacts, procedural tracks, lap counter, headless + interactive | sim frame visually comparable to real; 1000+ FPS headless measured or explained |
 | 4 | Classical driving | PID, Pure Pursuit, MPC, speed planner, benchmark v1, minimal web Live page | ≥95 % clean races on held-out sim suite for best controller (or honest result); early physical low-speed baseline if approved |

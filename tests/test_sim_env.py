@@ -15,7 +15,7 @@ from racelab.simulation.runner import run_episode
 from racelab.simulation.track import oval
 
 ROOT = Path(__file__).resolve().parents[1]
-CAM = CameraModel(0.032, 120.0, 0.555, camera_ahead_of_rear_axle_m=0.037)
+CAM = CameraModel(0.0209, 120.0, 0.555, camera_ahead_of_rear_axle_m=0.037)   # effective height (KI-36)
 
 
 def test_render_shapes_and_horizon():
@@ -24,9 +24,9 @@ def test_render_shapes_and_horizon():
     x, y, h = tr.pose_at(0.2)
     img = r.render(x, y, h, clean=True)
     assert img.shape == (180, 320, 3) and img.dtype == np.uint8
-    # rows well above the horizon are backdrop, the bottom centre is road
+    # rows well above the horizon are backdrop, the bottom (beside the dashed centre line) is road
     road = np.array(tr.style.road[::-1])
-    assert np.abs(img[170, 160].astype(int) - road).sum() < 60
+    assert np.abs(img[170, 130].astype(int) - road).sum() < 60
     assert np.abs(img[20, 160].astype(int) - road).sum() > 100
 
 

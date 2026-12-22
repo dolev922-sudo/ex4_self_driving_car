@@ -96,6 +96,7 @@ function render() {
   $("b-lap").textContent = s.lap_times && s.lap_times.length ? `${s.lap_times[s.lap_times.length - 1].toFixed(2)} s` : "–";
   $("t-cmd").textContent = `${fmt(s.steering, "", 2)} / ${fmt(s.throttle, "", 2)}`;
   $("t-conf").textContent = s.valid === false ? `${fmt(s.confidence, "", 2)} (invalid)` : fmt(s.confidence, "", 2);
+  $("t-width").textContent = s.road_width_cm == null ? (s.road_width_src || "–") : `${s.road_width_cm.toFixed(1)} (${s.road_width_src})`;
   $("t-age").textContent = fmt(s.frame_age_ms, " ms", 0);
   $("t-ms").textContent = `${fmt(s.perception_ms, "", 1)} / ${fmt(s.control_ms, " ms", 1)}`;
   $("t-hz").textContent = fmt(s.loop_hz, " Hz");

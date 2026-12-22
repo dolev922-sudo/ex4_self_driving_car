@@ -79,8 +79,8 @@ def evaluate(spec: ControllerSpec, scenarios: list[Scenario], workers: int | Non
 
 # ---------------------------------------------------------------------- tuning
 SEARCH_SPACE = {
-    "pure_pursuit": {"gains": {"lookahead_m": (0.10, 0.24), "lookahead_per_mps": (0.0, 0.25)}},
-    "pid": {"gains": {"preview_m": (0.06, 0.20), "kp": (2.0, 14.0), "kd": (0.0, 0.6),
+    "pure_pursuit": {"gains": {"lookahead_m": (0.065, 0.16), "lookahead_per_mps": (0.0, 0.25)}},
+    "pid": {"gains": {"preview_m": (0.04, 0.13), "kp": (2.0, 14.0), "kd": (0.0, 0.6),
                       "k_heading": (0.0, 1.2), "ki": (0.0, 20.0)}},
     "mpc": {"gains": {"q_lat": (50.0, 2000.0), "q_head": (0.0, 20.0), "r_rate": (0.1, 5.0),
                       "horizon": (8, 20)}},

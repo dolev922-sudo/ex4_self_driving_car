@@ -81,6 +81,21 @@ class SimPlant:
         pass
 
 
+THROTTLE_RAW_CEILING = 200   # software safety ceiling for --throttle-raw-max (byte range 0-255)
+
+
+def with_steering_center(profile, center_raw: int):
+    """Profile with the steering neutral moved (trim, H-STEER-1); the lock end points stay."""
+    import dataclasses
+    from racelab.calibration.profile import PiecewiseMap
+    pts = profile.steering.points
+    lo, hi = pts[0][1], pts[-1][1]
+    if not min(lo, hi) < int(center_raw) < max(lo, hi):
+        raise ValueError(f"steering centre must lie strictly between {lo} and {hi}")
+    new = tuple((x, int(center_raw)) if x == 0 else (x, y) for x, y in pts)
+    return dataclasses.replace(profile, steering=PiecewiseMap(new))
+
+
 class CarPlant:
     """Real car: threaded video source + heartbeat thread reading ``command_slot``.
 
@@ -93,20 +108,36 @@ class CarPlant:
 
     def __init__(self, command_slot: LatestValue[ApprovedCommand], source=None, heartbeat=None,
                  backend: str = "pyav", url: str | None = None, bind_ip: str | None = None,
-                 target: tuple[str, int] | None = None, period_s: float = 0.05) -> None:
+                 target: tuple[str, int] | None = None, period_s: float = 0.05,
+                 throttle_raw_max: int | None = None, source_options: dict | None = None,
+                 steering_center_raw: int | None = None) -> None:
+        import dataclasses
         from racelab.calibration import ActuatorProfile
+        from racelab.calibration.profile import PiecewiseMap
         from racelab.hardware.udp_link import DEFAULT_CAR_ADDR, HeartbeatSender, PacketEncoder
         from racelab.perception.camera import CameraModel
         from racelab.video.sources import DEFAULT_RTSP_URL, make_source
         self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
         self.period = period_s
-        self.source = source if source is not None else make_source(backend, url or DEFAULT_RTSP_URL)
+        self.source = source if source is not None else make_source(backend, url or DEFAULT_RTSP_URL,
+                                                                    **(source_options or {}))
         if heartbeat is None:
             profile = ActuatorProfile.load(ROOT / "configs/vehicles/xk6401_provisional.json")
+            if throttle_raw_max is not None:
+                # KI-38: the instructor's 138 is a software choice; raw > 138 is untested.
+                stop = profile.throttle_stop_raw
+                if not stop < throttle_raw_max <= THROTTLE_RAW_CEILING:
+                    raise ValueError(f"throttle_raw_max must be in ({stop}, {THROTTLE_RAW_CEILING}]")
+                profile = dataclasses.replace(profile, throttle=PiecewiseMap(
+                    ((0.0, stop), (1.0, int(throttle_raw_max)))))
+            if steering_center_raw is not None:
+                profile = with_steering_center(profile, steering_center_raw)
+            self.profile = profile
             heartbeat = HeartbeatSender(command_slot, PacketEncoder(profile), target or DEFAULT_CAR_ADDR,
                                         bind_ip=bind_ip)
         self.heartbeat = heartbeat
         self._last_idx = -1
+        self._slot_ver = 0
 
     def start(self) -> "CarPlant":
         self.heartbeat.start()
@@ -118,12 +149,17 @@ class CarPlant:
 
     def tick(self, cmd: Command) -> Frame | None:
         t_end = now() + self.period * 2
+        slot = getattr(self.source, "slot", None)
         while now() < t_end:
-            f = self.source.latest()
+            if slot is not None:            # wake on the new frame itself (no polling delay)
+                f, self._slot_ver = slot.wait_new(self._slot_ver, timeout=max(0.0, t_end - now()))
+            else:
+                f = self.source.latest()
             if f is not None and f.index != self._last_idx:
                 self._last_idx = f.index
                 return f
-            time.sleep(0.003)
+            if slot is None:
+                time.sleep(0.003)
         return self.source.latest()
 
     def now(self) -> float:
@@ -131,7 +167,9 @@ class CarPlant:
 
     def info(self) -> dict:
         st = self.heartbeat.stats
-        return {"heartbeat_sent": st.sent, "heartbeat_stop_sent": st.stop_sent,
+        prof = getattr(self, "profile", None)
+        return {"throttle_raw_full": prof.throttle(1.0) if prof else None,
+                "heartbeat_sent": st.sent, "heartbeat_stop_sent": st.stop_sent,
                 "heartbeat_stale_ticks": st.stale_ticks, "heartbeat_errors": st.send_errors,
                 "video_frames": self.source.stats.frames, "video_error": self.source.stats.last_error}
 

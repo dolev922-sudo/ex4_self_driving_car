@@ -227,3 +227,67 @@ def test_web_arm_real_car_requires_confirmation():
         finally:
             s.close()
 
+
+
+def test_live_session_throttle_dead_zone_override():
+    """KI-38: the floor dead zone is far above the 0.08 assumption; the live server can set it."""
+    s = LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(max_throttle=1.0, realtime=False, throttle_dead_zone=0.55))
+    m = s.controller.p.model
+    assert m.throttle_dead_zone == 0.55
+    assert m.throttle_for(0.0) == 0.0 and 0.55 < m.throttle_for(0.01) < 0.57
+    assert m.throttle_for(10.0) == 1.0
+    s2 = LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(max_throttle=1.0, realtime=False))
+    assert s2.controller.p.model.throttle_dead_zone == 0.08
+
+
+def test_car_plant_throttle_raw_max_override():
+    """KI-38: the floor needs more than the instructor's raw 138; the range can be widened."""
+    p = CarPlant(LatestValue(), source=object(), throttle_raw_max=150)
+    assert p.profile.throttle(1.0) == 150 and p.profile.throttle_raw(0.0) == 128
+    assert p.profile.throttle_raw(0.5) == 139
+    assert CarPlant(LatestValue(), source=object()).profile.throttle(1.0) == 138
+    for bad in (128, 201):
+        with pytest.raises(ValueError):
+            CarPlant(LatestValue(), source=object(), throttle_raw_max=bad)
+
+
+def test_start_relearns_road_colour(sim_session):
+    """A colour model learned off the road (e.g. floor) must not survive Start."""
+    import numpy as np
+    s = sim_session
+    wrong = np.array([5.0, 200.0, 5.0], np.float32)       # a colour the sim road never has
+    s.detector._mu, s.detector._cov = wrong.copy(), np.eye(3, dtype=np.float32)
+    s.arm()
+    assert wait_until(lambda: s.detector._mu is not None and not np.allclose(s.detector._mu, wrong))
+    assert wait_until(lambda: (s.telemetry.get() or {}).get("valid") in (1, True))
+    s.disarm()
+
+
+def test_live_session_controller_overrides():
+    s = LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(max_throttle=1.0, realtime=False, road_width_m=0.065,
+                                  controller_overrides={"corner_entry_mps": 0.06}))
+    assert s.controller.p.corner_entry_mps == 0.06
+    assert s.detector.p.road_width_init_m == 0.065
+    with pytest.raises(ValueError):
+        LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(realtime=False, controller_overrides={"no_such": 1.0}))
+
+
+def test_live_session_detector_overrides():
+    s = LiveSession(SimPlant(seed=1, oval_track=True),
+                    SessionConfig(realtime=False, detector_overrides={"seed_inlier_update": 1.0,
+                                                                      "maha_threshold": 16.0}))
+    assert s.detector.p.seed_inlier_update is True
+    assert s.detector.p.maha_threshold == 16.0
+    for bad in ({"no_such": 1.0}, {"road_width_range_m": 1.0}):
+        with pytest.raises(ValueError):
+            LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, detector_overrides=bad))
+
+
+def test_live_session_auto_width_reports_in_telemetry():
+    s = LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, auto_width=True))
+    assert s.detector.p.auto_width is True
+    est = type("E", (), {"road_width_m": None})()
+    assert s._width_telemetry(est)["road_width_src"] == "measuring"

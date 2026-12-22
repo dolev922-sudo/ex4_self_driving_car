@@ -220,3 +220,333 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   MP4). The control loop only does a non-blocking put into a bounded queue (D-005);
   dropped frames are counted in `meta.json`. Tests redirect the folder to a temp dir.
 
+## D-030 · 2026-12-18 · Accepted (owner) — AI work frozen; focus on physical laps (M9)
+- The assignment does not require AI driving: the pass criterion is one autonomous lap of
+  the given track in < 60 s, and To-Do 7 asks to *define* a training mechanism and
+  benchmark, which M4 tuning + the M6/M7 pipelines already cover.
+- Measured so far, the AI parts do not beat the classical stack: neural-only perception
+  70-72 % valid estimates on the real videos vs ~89 % classical (hybrid 90-92 %); learned
+  controller 92 % vs 94 % clean on held-out sim tracks and 60 % vs MPC 75 % on the class mat.
+- Decision: no further AI development. M6/M7 code, models and docs stay as an optional,
+  "experimental" path; classical perception + PID/MPC remain the demo defaults (KISS).
+- Optional, cheap: the ~40 owner-labelled real frames (KI-30) may still be used to settle
+  the M6 real-frame metric. AI work is reopened only if the classical stack fails on the
+  real car in M9.
+
+## D-031 · 2026-12-21 · Accepted (owner) — Real metric scale: road 0.14 m, camera ground scale from it
+- The owner measured the whole road at 0.12-0.16 m on the same mat as the videos; the
+  camera model read ~0.215 m. The camera model keeps its angular part (equidistant 120 deg,
+  horizon 0.555 H) and takes an *effective* height of 0.0209 m, which rescales every ground
+  distance by 0.6527 and leaves the image mapping (and so the simulator's look) unchanged.
+- Everything metric follows the real scale: detector grid and windows (x0.65), road-width
+  prior 0.14 m with the tracked width clamped to 0.10-0.20 m (without the clamp the tracker
+  could lock onto one lane of ~0.07 m on one video), generated tracks (road 0.14 m, box
+  1.2 x 0.8 m, min radius 0.15 m), benchmark road width 0.12-0.16 m, class mat 0.14 m,
+  tuning ranges for preview/lookahead (x0.65).
+- Benchmark v1 numbers (M4/M7) were at the wrong scale; the controllers are re-tuned and
+  the held-out benchmark is re-run (benchmark v2).
+- The frozen AI models (M6 U-Net works in image space and is unaffected; M7 learned
+  controller uses metric features) are not retrained (D-030).
+
+## D-032 · 2026-12-21 · Accepted (owner) — Corner mode for hairpins the camera cannot see through
+- In the shared `PathController` pipeline (all controllers): if the last good path was
+  short (< 0.25 m visible) and bent > 30 deg at its far end, the approach speed is capped
+  (0.20 m/s), and when the path is then lost the car turns at full lock towards that side at
+  0.12 m/s for at most 2.5 s (status `corner`), then stops if the road is not seen again
+  (no automatic re-entry). This copies what the owner did by hand on the real mat.
+- Chosen over a map-based localisation of the known mat (KISS). Parameters are
+  ASSUMPTION values, picked on the nominal class mat run; not tuned.
+
+## D-033 · 2026-12-21 · Accepted (owner) — Lane detection works on a horizon ROI, downscaled to ~320 px
+- The detector processes only the image region below the horizon plus a small margin above
+  it (default ~5 % of the image height). The horizon row comes from the camera calibration
+  and is stored in the config (`horizon_frac` in `configs/camera/*.json`), never a fixed
+  pixel number. After cropping, the ROI is downscaled to ~320 px wide.
+- Effect: less processing time and fewer false detections (sky, walls, people above the
+  horizon). It does **not** reduce camera encode, network or decode latency.
+- Status: not yet implemented. Today the detector resizes the full frame to
+  `work_width = 960` and the BEV remap only samples rays below the horizon. Before the
+  switch to ~320 px, check on both real videos that the far road (~0.3 m ahead) keeps
+  enough pixels; the IPM cell size is 3.25 mm.
+
+## D-034 · 2026-12-21 · Accepted (owner asked for it) — Corner trigger tuned on the first real run
+- Real race `recordings/races/20261221_194302_car` (second mat): before a ~90 deg right turn
+  the visible path was ~0.09 m long and bent only ~7-13 deg at its far end, so D-032's 30 deg
+  threshold never armed corner mode and the car stopped.
+- New defaults (`ControllerParams`): `corner_heading_deg` 30 -> 8, `corner_entry_vis_m`
+  stays 0.25 (0.12 broke the sim class mat), new `corner_memory_s` 0.5 (a detected turn
+  survives frames that miss the bend), `corner_max_s` 2.5 -> 4.0 (the real crawl is slow).
+- Offline replay of that video through detector + controller: right-turn cue from frame 761,
+  never left; at the loss (frame 1320) the controller enters corner mode at full right lock.
+  Also fires briefly when the owner's foot occluded the camera (frame ~785).
+- Sim regression: class mat 2 clean laps (22.6 / 22.1 s); held-out 50: PP 94 % (unchanged),
+  PID 88 % (was 86 %), MPC 76 % (was 68 %). Real closed-loop effect: UNKNOWN until the next run.
+
+## D-035 · 2026-12-21 · Accepted (owner asked for smoother driving) — Smooth speed, per-mat width, higher floor dead zone
+- Real run `recordings/races/20261221_200648_car` (white office mat): jerky, inconsistent speed.
+  Causes found: (1) speed was scaled linearly by the detector confidence (noisy 0.3-0.9) ->
+  throttle jumped; (2) BEV visual odometry on the recorded videos shows the car barely moves
+  below raw ~145 (median ~4 mm/s at raw 140, ~0.03-0.05 m/s at raw 147-151; noisy,
+  PROVISIONAL), so commands raw 134-148 were mostly crawl/stall; (3) the detector's width
+  range (0.10-0.20 m, class mat) does not fit this mat's lane (~0.09 m).
+- Changes: planned speed low-pass (`speed_tau_up_s` 0.5, `speed_tau_down_s` 0.15),
+  confidence factor floor 0.5 (`conf_speed_floor`), `live_server.py --road-width M`
+  (detector init M, range 0.7M-1.5M). Recommended for the office mat: `--road-width 0.09
+  --throttle-raw-max 170 --throttle-dead-zone 0.40` (moving commands raw ~148-154).
+- Offline replay (detector + controller on the recorded videos): run 194302 no lost frames
+  (was 103), run 200648 lost 245 (was 282, after the turn); moving throttle std 1.7-1.8 raw
+  (was 2.5-3.0).
+- Sim: class mat 2 clean laps (21.8 / 21.2 s); held-out 50: PP 92 % (was 94 %, one race),
+  PID 84 % (88 %), MPC 78 % (76 %). Real closed-loop effect: UNKNOWN until the next run.
+
+## D-036 · 2026-12-21 · Accepted (owner: misses turns, wrong road edges, too fast into turns)
+- Real run `recordings/races/20261221_202238_car` + replays of the earlier runs. Findings:
+  (1) on the white office mat the detector tracks the **whole road** between the two solid
+  black lines and drives on the dashed centre line; in camera-model units that road is only
+  ~0.055-0.075 m wide (not 0.09 / 0.14), so `--road-width 0.09` clamped it and it jumped
+  between edges. The model scale was calibrated on the class-mat videos (another camera
+  pose?); on this car it may be ~1.5-2x off - UNKNOWN until a measured road width.
+  (2) Approach speeds 0.12-0.2 m/s in the nominal model all mapped to raw ~148-151, i.e.
+  no real slowdown before turns.
+- Changes: speed cap from the visible road length (`vis_speed_k` 1.5/s x (length - 0.04 m),
+  floor `corner_entry_mps`), `live_server.py --param NAME=VALUE` for ControllerParams.
+  Recommended for the office mat: `--road-width 0.065 --throttle-raw-max 170
+  --throttle-dead-zone 0.40 --param corner_entry_mps=0.06 --param corner_speed_mps=0.08`.
+- Offline replay (detector + controller): run 200648 lost frames 245 -> 2, corner mode turns
+  right only (correct side); run 194302 no lost frames; commanded raw 146-154.
+- Sim: class mat 2 clean laps (23.0 / 22.2 s); held-out 50: PP **98 %** (92 %), PID 86 %
+  (84 %), MPC 82 % (78 %). Real closed-loop effect: UNKNOWN until the next run.
+- Tried and rejected: closing dashed lines along z (`dash_bridge_m`, kept, default off) - no gain.
+
+## D-037 · 2026-12-21 · Accepted (owner: improve latency) — Cut avoidable delay on the live path
+- Measured on real 720p race frames: detection ~3 ms (median, work width 640; 320 px is not
+  faster), overlay + JPEG ~2 ms. Processing is not the bottleneck, so D-033's ROI/downscale
+  is not needed for speed. The measured g2g ~148 ms (2026-12-17) is camera + Wi-Fi + decode.
+- Changes: (1) the heartbeat sends a new approved command at once (min 15 ms spacing)
+  instead of waiting for the next 20 Hz tick (saves ~25 ms average, up to 50 ms);
+  (2) the car loop wakes on the new frame (no 3 ms polling); (3) `live_server.py
+  --rtsp-transport udp|tcp --decoder-threads N --rtsp-url URL`; (4) `latency_g2g.py sweep`:
+  one command measures g2g for PyAV UDP/TCP x threads 1/auto and OpenCV, and checks
+  read-only whether `live/ch00_0` exists (results `recordings/latency/sweep_*.json`);
+  (5) race telemetry now logs frame_age_ms, perception_ms, control_ms, loop_hz.
+- Not measured on the car yet (needs the owner offline run, KI-39).
+- Owner sweep 2026-12-21 21:07 (`recordings/latency/sweep_opencv_20261221_210710.json`, n = 15
+  each, glass-to-glass incl. ~1 monitor refresh): PyAV UDP 1 thread 185 ms median (p95 216;
+  ran first), PyAV TCP 1 thread 151 (199), PyAV UDP auto threads 146 (164), OpenCV 747 (790).
+  `live/ch00_0` does not exist (RTSP 4xx). With n = 15 the PyAV variants are not clearly
+  different (17/12: UDP 1 thread 148 ms, n = 30); PyAV stays the backend, defaults unchanged.
+  An earlier sweep at 21:02 got no frames (stream not up) - discarded.
+- First race with the change (`recordings/races/20261221_210832_car`): frame age at the
+  control step median 0.2 ms (p95 8 ms), perception 14.5 ms median live (3 ms offline: CPU
+  shared with decoding), control 1 ms, loop 28 Hz. The run still left the mat at an outer
+  edge (KI-41: perception, not latency).
+
+## D-038 · 2026-12-21 · Accepted (owner: line-bounded detection) — Seed-patch fixes, opt-in per mat
+- Cause found in race `20261221_210832_car`: a black edge line inside the seed patch widened the
+  colour model (L variance x9) and the floor became road (75 % of the BEV) -> left the mat.
+- Tried, measured (offline A/B on 5 office races + 2 class videos; sim held-out 50 + class mat
+  over 8 noise seeds):
+  1. **Seed-connected mask** (`seed_component`, lines as walls): floods on class videos
+     26-34 % -> 6-7 % of frames, but held-out PP 98 -> 86 % - sim tracks with a *solid*
+     centre line keep only half the road. Unsafe for unknown tracks -> **off** (param kept).
+  2. **Inlier-only colour update** (`seed_inlier_update`, below 90 % seed agreement): office
+     race 204111 jitter p90 16.6 -> 5.9 mm, floods 9 -> 1 %, at the failure point of 210832 it
+     keeps steering right (replay 0.34 vs logged -0.30). Class mat in sim: 3/8 vs 5/8 clean
+     (both versions fragile there) -> **opt-in** for the office mat.
+  3. Colour re-learn after N rejected seeds: fixed one sim case but learnt floor/hands on real
+     races (floods 17-25 %) for every N tried (15-60) -> **rejected**.
+- New `live_server.py --det-param NAME=VALUE` (scalar DetectorParams fields).
+- Not yet tested on the car.
+
+## D-039 · 2026-12-22 · Accepted (owner: "measure the road width before driving") — Auto road width, opt-in
+- `live_server.py --auto-width` (DetectorParams.auto_width): after each Start the detector
+  measures the width with no prior for 20 good frames (both edges, >= 5 rows), accepts the
+  median if (q75-q25)/median <= 0.25 and 1.5-40 cm, then tracks within (0.7w, 1.5w);
+  otherwise it falls back to `--road-width` / the default and says so (terminal + Live page
+  "Road width"). While the width is unknown, a thin line with similar-width road runs on both
+  sides is treated as a centre line, so the whole road is measured, not one lane.
+- Measured (model units; office mat manual setting 0.065):
+  - Real race starts (frame 0, car placed on the road): 5 office races -> 0.052-0.081, all
+    accepted (before the centre-line rule two locked onto one lane, 0.023).
+  - Class-mat videos from frame 0: 0.152 and 0.214 (prior 0.14). Mid-run starts (hands, turns,
+    off the mat) can be accepted wrongly (e.g. 0.164, 0.374) -> start on a clear straight.
+  - Sim PP, 60 s / 2 laps: class mat 6/8 (fixed 5/8); random tracks 0.14 m 19/20 (20/20);
+    0.08 m road 10/12 (fixed 7/12); 0.24 m road 10/12 (fixed 12/12).
+- Default stays off (mixed results); recommended for unknown mats. Not yet tested on the car.
+
+## D-040 · 2026-12-22 · Accepted (owner: "sharp turns are missed") — Sharp-turn cue: the road opens to one side
+- Pink mat race `20261222_161003_car` (auto width 6.5, accepted): at each hairpin the turn
+  was visible ~0.9 s before the car left the road, while steering stayed ~0 and throttle at
+  max (0.62). Latency (~150 ms video + ~17 ms processing) is a small part of that. Causes:
+  the row-wise centre model cannot represent a 180 deg turn, and the whole sheet is pink, so
+  the area beyond the turn also looks like road (no visibility drop, no slow-down).
+- Detector (`LaneEstimate.turn_hint`): a scanned row whose road run reaches >= `open_k` (1.5)
+  widths beyond the expected edge on one side while the other side stays within 0.35 widths
+  "opens" to that side (the inner edge line ended); >= 4 such rows -> (side, nearest z).
+  With a 0.14 m road the +-0.26 m view cannot show such an opening: the cue is for narrow
+  roads (office/pink mats, ~0.065 model units).
+- Controller: an opening within `hint_slow_m` (0.30 m, camera z) caps speed at
+  `corner_entry_mps` and sets the corner side, so when the road is lost the existing corner
+  mode turns that way. Options measured and left off by default: cutting the path at the
+  opening (`hint_cut_path`) and forced full lock when the opening is close (`hint_trigger_m`,
+  with `hint_hold_s` 0.6 s).
+- Measured: pink race cue frames 222-245 (R, 0.23 -> 0.14 m) before the 259 departure; replay
+  approach throttle 0.44 vs 0.62 logged; cue frames on other mat races 0 %, 0.3 %, 8 %, 18 %.
+  Sim PP, 20 class-mat seeds (sim is not fully deterministic): no cue 14/20; cue (open_k 1.5,
+  slow only) 18/20; forced corner 0/20; open_k 0.6 + slow only 9/20; random tracks 16/16
+  for the chosen variant, narrow 0.10 m tracks 12/12.
+- Held-out benchmark (50, defaults): PP 98 %, PID 86 %, MPC 82 % - unchanged (0.14 m roads).
+- Steering check on the same race (image yaw by phase correlation): straight 0.01 px/frame,
+  right 0.5-0.9 -3.2, full right -3.6 (-4.6 five frames later): the steering responds; it
+  was not commanded in time. ~37 deg/s yaw at full lock and crawl speed.
+- Not yet tested on the car.
+
+## D-041 · 2026-12-22 · Accepted (owner: "follow the dashed line; take turns efficiently") — Dashed centre line tracking; racing line opt-in
+- Pink race `20261222_165335_car`: the car did not follow the dashed centre line. The
+  detector fills the dashes as road (`_fill_enclosed`) and uses the midpoint of the solid
+  edge lines; the low camera sees only one edge line near the car and far edge lines look
+  thin, so the centre estimate drifts.
+- Detector (`dash_weight` 3.0, on by default): dashes are found in the **camera image**
+  (they vanish in the bird's-eye grid at range): dark blobs (L < road L - max(25, 4 sd))
+  surrounded >= 70 % by road colour, projected to the ground, <= `dash_max_len_m` 0.08 m,
+  elongated (aspect >= 2) along the road direction (<= 35 deg), within 0.3 widths of the
+  edge-based centre, >= 2 per frame for 3 consecutive frames. Their median offset from the
+  edge-based centre (clipped to 0.2 widths, smoothed, kept 15 frames) shifts the centre
+  points onto the dashed line, and the dash points join the fit.
+- Measured: dashes used in 28 % / 26 % of frames on the two pink races; overlay shows the
+  centre on the dashed line where the edge centre was off. Detect time +4 ms (19 -> 23 ms
+  median at 640x360). Sim (solid/dashed sim lines rarely qualify): class mat 18/20, random
+  16/16, narrow 12/12 (same as D-040); held-out PP 96 %, PID 86 %, MPC 80 % (was 98/86/82;
+  within run-to-run variation seen before). Without the aspect/direction/3-frame rules one
+  class-mat seed left the road (false dashes from red-white kerbs).
+- Racing line (`racing_frac`, controller): smoothest path inside +-frac * half-width of the
+  centre (projected Jacobi on 16 points; starts at the car, ends on the centre), skipped in
+  sharp curves (> 4 1/m), during a turn cue or corner mode. Sim PP, 12 class-mat + 12 random:
+  off 11/12 (best lap 23.21 s) + 12/12 (10.12 s); 0.3 -> 6/12 (23.51 s) + 12/12 (10.16 s);
+  0.6 -> 3/12 + 11/12 (10.33 s). Pure pursuit already cuts corners and the narrow camera view
+  hides the exit, so moving to the inside leaves the road; no lap-time gain. Default **off**.
+- Not yet tested on the car.
+- 2026-12-22 hallway races `20261222_180736_car` / `180812_car`: the second start measured
+  0.229 (spread 0.186; whole pink sheet incl. margins) and drove into the mat corner within
+  2.5 s. `auto_width_max_spread` 0.25 -> 0.15: that start now falls back to the configured
+  width (`--road-width`), all earlier mat starts still pass (spreads 0.00-0.06).
+- Same day, first race (width 0.068): four turns passed by losing the road and turning at
+  full lock to the cued side; it stopped at a sharp **left** turn: the dash chain turned from
+  -30 deg to -85 deg over 0.08-0.16 m, but the quadratic path fit stayed near straight
+  (steering -0.1 to -0.19) and no opening cue fired. Left lock is the weak side (floor arcs:
+  R_rear ~0.2 m left vs ~0.08 m right, HARDWARE_FACTS section 5).
+
+
+## D-042 · 2026-12-22 · Accepted (owner: "build it") — Dash chain: sharp-turn cue, chain path, remembered turn side
+- Hallway race `20261222_180736_car`, final stop: the dashed line turned left from -30 to
+  -85 deg within 0.08-0.16 m, the quadratic path stayed near straight, the opening cue did
+  not fire, and the turn side from an earlier cue was forgotten after `corner_memory_s`
+  (0.5 s) - the road was lost 0.55 s after the turn was seen. The car held -0.1 and stopped.
+- Detector: dashes (D-041) are linked from the nearest confirmed one outward (gap <= 0.07 m,
+  <= 60 deg bend per link). A link heading >= `dash_turn_deg` (60 deg) gives a turn cue
+  `(side, distance, "chain")`; with `dash_chain_path` the centre path follows the chain
+  beyond the first dash and continues 0.08 m along its last heading. `dash_polarity="any"`
+  also accepts bright dashes (sim white dashes); default "dark" (black dashes on the mats).
+- Controller: a chain cue keeps its side for `chain_memory_s` (1.5 s) while the visible road
+  stays shorter than `corner_entry_vis_m` (cleared when the road ahead is long again), so a
+  later loss of the road turns that way (corner mode). Options kept off by default:
+  `chain_trigger_m` (corner mode as soon as the chain turn is close) and `wide_entry_frac`
+  / `wide_entry_sides` (keep to the outside before a sharp turn).
+- Replay of the final turn: cue L at 0.14 -> 0.10 m (frames 345-351); at the loss (frame
+  366) corner mode full left instead of a stop. Whether the weak left lock makes the turn
+  is unknown until a car run.
+- Sim (PP; class mat 12 seeds / random 16 / narrow 12; held-out 50 = clean of 50):
+  no chain 11/16/12, held-out 48; chain at 40 deg 11/14/11; any polarity 7/13/8;
+  chain_trigger 0.12 2/7/4; memory 1.5 s without the long-view reset: held-out 46;
+  with the reset (default): held-out 48. Wide entry 0.5 both sides 9/14/11; left only
+  12/14/11 (sim steering is symmetric, so it cannot show the benefit for a weak left lock).
+- Final defaults: sim class mat 11/12, random 16/16, narrow 12/12 (= no chain); held-out
+  PP 96 %, PID 86 %, MPC 78 % (before D-042: 96 / 86 / 80).
+
+
+## D-043 · 2026-12-22 · Accepted (owner: "it jumped to lines on the horizon with no legal way there") — Only road reachable from the car, once a dashed centre line is seen
+- Race `20261222_195854_car`: corner mode (full right) turned the car past the end of a sharp
+  right turn; at frame 52 it saw a pink strip beyond the edge line (margin / another part of
+  the track), accepted it (confidence 0.95-1.0) and drove along it to the mat corner.
+- With `seed_component` the colour mask keeps only road connected to the patch in front of
+  the car, so a region beyond a solid line is not road (replay frames 52-56: confidence
+  0.27 instead of 0.95, back to corner mode at 58). It stays off for sim tracks with a solid
+  centre line (D-038). An automatic switch after `seed_component_auto_frames` frames with a
+  confirmed dashed centre line was measured and left **off** by default: held-out PP clean
+  45/50 at 10 frames, 47/50 at 40, 48/50 off (sim false dashes); class mat 11/12, random
+  16/16, narrow 11/12 at 10. For the pink / office mats use `--det-param seed_component=1`.
+- Real races, auto vs off: valid 0.76/0.82, 0.42/0.44, 0.67/0.70, 0.41/0.43, 0.55/0.57;
+  centre at 12 cm differs by a median 0.1-2.3 mm (> 2 cm in 2-27 frames per race).
+- Tried and dropped: boundary type (thin line vs floor beyond the edge) - far lines blur in
+  the bird's-eye grid, so real road also showed "floor" on both sides.
+
+## D-044 — Mid-range road read from the lines in the image (2026-12-22)
+- **Why:** on the pink mat the car turned in late. The camera is ~3 cm above the mat, so
+  0.12–0.4 m (model units) is ~70 image rows below the horizon. In the bird's-eye grid that
+  band smears into one blob, and the row scan (x as a function of z) drops rows where the
+  road runs sideways, so a medium-range curve looked straight (path ends ~0.27–0.31 m, dash
+  chain ~0.18 m). Tried and rejected: weaker quadratic ridge / temporal smoothing, looser
+  outlier threshold, marching the BEV region, relaxing the far-dash ring rule (no change).
+- **What:** `perception/line_trace.py` follows the left/right edge lines (seeded by the
+  near-range boundary at z 0.06–0.10) and the dashed centre line (seeded by the nearest dash,
+  started along the dash's own axis) step by step in the full-resolution image, projects them
+  to the ground, builds a centre path parallel to each line and keeps the samples where at
+  least two lines agree (one line alone: ≥ 0.06 m long, trusted 0.15 m). Checks: seam gap,
+  start direction vs the boundary, offset range, no stepping back down the image, junction
+  (run width), cut at 95° heading change. A turn past 45° gives a turn cue kind `"line"`
+  (controller keeps its side like a chain cue). `turn_lookahead_m` (PP) looks further along
+  the path while such a cue is ahead.
+- **Evidence:** real runs 20261222_203831/203539/203115/195854 — right-turn cue from
+  0.20 m ahead in the run-4 curve; replay steering +0.25…+0.5 where it was ~0 (with
+  `turn_lookahead_m=0.18`, `lookahead_m=0.12`). False cues remain only off-road. Detector
+  9–14 ms p50. Sim (12 class mat / 16 random / 12 narrow): baseline 11/16/12, trace only
+  11/16/12, trace + turn_lookahead 0.18: 11/15/11.
+- **Status:** opt-in (`--det-param line_trace=1`, `--param turn_lookahead_m=0.18`); defaults
+  unchanged until a real-car run confirms it.
+
+## D-045 — Turn commitment, steering centre 108, pink-mat simulator (2026-12-22)
+- **Why:** real runs on the pink mat: in sharp turns the controller straightened as soon as
+  any road reappeared and cut across (run 7, `20261222_211308_car`, the U-turn); the owner's
+  manual laps (`20261222_213446_car`) held full right lock ~4 s through each U while the camera
+  saw mostly the wall. Driving straight by hand, the car drifted left at steering 0 (raw 100).
+- **What:**
+  - `ControllerParams.commit_enable` (opt-in): once corner mode starts, keep full lock until
+    the car is back on a road (centre ≤ 2 cm and heading ≤ 25° at z 0.02–0.10, confidence
+    ≥ 0.6); timeout `corner_max_s` → stop, latched until re-arm. Only for a side a turn cue
+    (dash chain / line trace) gave in the last `commit_hint_memory_s` = 0.5 s; a side guessed
+    from a fading path does not commit (run 9, `20261222_214414_car`: a 4 s wrong-side lock).
+  - The PP turn lookahead also applies to chain cues and is not blocked when the car is on the
+    inside of the turn (it is when on the outside).
+  - `live_server.py --steering-center-raw N` moves the steering neutral (locks 64/200 stay).
+    108 drives straight (yaw −1.6 px/frame vs +14 at 100 in the manual runs).
+  - Simulator: `tracks/pink_mat.json` traced from the owner's photo (photo used as texture,
+    colours matched to the FPV camera), `VehicleParams` preset `xk6401_measured()`, and
+    `sim_run.py --live-config` (the live pink-mat setup). See HARDWARE_FACTS 5.2 / 3.1.
+- **Evidence:** replay of run 7: lock held through the U until the road was centred (frame
+  204); run 9: no lock at the wrong-side frames; run 8 first turn still commits. Real run 10
+  (`20261222_215441_car`): passed the run-9 spot, then stalled at lock with throttle 0.46.
+  Simulator with `--live-config --keep-going` shows the same failure kinds (departures,
+  shortcuts, long commits).
+- **Status:** opt-in flags; not yet a full real lap. Next: dedicated dash detector, evaluated
+  against the owner's manual lap and in the pink simulator.
+
+## D-046 — Stand-alone dash tracker, dash-based commit release, recalibrated car model (2026-12-22, WIP)
+- **Why:** the owner asked for a centre-line follower that really follows the dashes. On the
+  manual lap the old detector had a dash chain in 0–32% of turn frames.
+- **What (all opt-in):**
+  - `perception/dash_tracker.py`: dark marks (darker than the local background, no colour
+    assumed, hysteresis), projected to the ground, dash = short/thin/elongated, chained near→far
+    with bend/axis limits; path, heading change, turn cue. 2–3 ms per frame.
+    `--det-param dash_track=1` uses its path when it agrees with the road (or there is no road
+    fit) and its turn as a "chain" cue; `LaneEstimate.centre_line` carries the near dash line.
+  - `commit_release_dash=1`: end a turn commitment only when the dashed line is near (≤ 3 cm) and
+    aligned (≤ 25°) or already points to the other side. `corner_min_throttle` (0.5: the car
+    stalled at lock with 0.46).
+  - `xk6401_measured()`: right lock 27°, left 12°, K_real 30, lock dead zone 0.47 (fits the
+    overhead arcs, the manual U-turns ~41°/s, the stall at 0.46). PROVISIONAL.
+  - Pink texture: the car in the photo is painted out (`--car-box`).
+- **Evidence (manual lap 20261222_213446_car):** chain ≥ 2 in 74% of frames (turn 1 74%, left
+  section 85%, U 47%, last right 44%). Pink simulator, `--live-config` +
+  `dash_track=1 corner_min_throttle=0.5 commit_release_dash=1 chain_trigger_m=0.20 corner_max_s=6`:
+  turn 1 and the first U-turn completed; then a shortcut in the left section (jumps to the
+  adjacent road) and wrong way. No full simulated lap yet; not tried on the real car.

@@ -186,7 +186,7 @@ class _FakeSeg:
 
 
 def _sim_frame(d=0.0):
-    tr = oval(width=0.27)
+    tr = oval(width=0.14)
     world = WorldMap(tr, res=0.003, margin=0.5, seed=0)
     lab_world = label_world(world)
     rend = FpvRenderer(world, CAM, 640, 360, artifacts=CameraArtifacts.off())

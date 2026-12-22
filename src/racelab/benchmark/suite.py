@@ -87,7 +87,7 @@ def make_suite(name: str, n: int, track_file: str | None = None) -> list[Scenari
         r = np.random.default_rng(seed)
         out.append(Scenario(
             suite=name, seed=seed,
-            track_width=float(r.uniform(0.24, 0.30)),
+            track_width=float(r.uniform(0.12, 0.16)),   # measured 0.12-0.16 m
             random_style=bool(r.random() < 0.5),
             video_latency=float(r.uniform(0.08, 0.30)),
             actuator_latency=float(r.uniform(0.02, 0.06)),

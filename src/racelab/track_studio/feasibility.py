@@ -27,7 +27,7 @@ class FeasibilityLimits:
     car_width: float
     radius_margin: float = 1.3      # required radius = margin * car minimum radius
     min_width_factor: float = 3.0   # road at least 3 car widths wide
-    width_warn_range: tuple[float, float] = (0.15, 0.45)   # outside: unlike the class mats
+    width_warn_range: tuple[float, float] = (0.10, 0.30)   # outside: unlike the class mats
     clearance_factor: float = 1.6   # neighbouring stretches: centre distance / width (perception)
     max_extent: tuple[float, float] | None = None          # mat size (m), if known
     length_range: tuple[float, float] = (2.0, 30.0)
@@ -152,7 +152,7 @@ def check_track(track: Track, limits: FeasibilityLimits) -> FeasibilityReport:
                         f"road {track.width:.3f} m; at least {limits.min_width_factor} car widths ({wmin:.3f} m)"))
     lo, hi = limits.width_warn_range
     checks.append(Check("road_width_typical", lo <= track.width <= hi, "warn", track.width, None,
-                        f"road {track.width:.3f} m; class mats are ~0.27 m (PROVISIONAL), checked range {lo}-{hi} m"))
+                        f"road {track.width:.3f} m; class mat measured 0.12-0.16 m, checked range {lo}-{hi} m"))
 
     x0, y0, x1, y1 = track.bounds()
     ext = (x1 - x0, y1 - y0)

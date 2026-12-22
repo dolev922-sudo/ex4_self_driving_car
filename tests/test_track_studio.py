@@ -169,16 +169,18 @@ def _centre_error(true: Track, spec: TrackSpec) -> tuple[float, float]:
 
 @pytest.mark.parametrize("case", range(5))
 def test_import_top_down_render_recovers_centreline(case):
-    """Synthetic 'scan' (the simulator's own top-down texture, 4 mm/px) with random colours:
-    the centreline must come back within a few mm, the width within ~15 %."""
+    """Synthetic 'scan' (the simulator's own top-down texture, 3 mm/px) with random colours:
+    the centreline must come back within a few mm, the width within 3 cm."""
     rng = np.random.default_rng(case)
     style = TrackStyle() if case == 0 else TrackStyle.random(rng)
     true = generate(20 + case, style=style)
-    img = WorldMap(true, res=0.004, margin=0.3, seed=1).image
-    res = import_image(img, metres_per_px=0.004)
+    img = WorldMap(true, res=0.003, margin=0.3, seed=1).image
+    res = import_image(img, metres_per_px=0.003)
     mean, mx = _centre_error(true, res.spec)
     assert mean < 0.005 and mx < 0.015, (mean, mx)
-    assert abs(res.spec.width - true.width) / true.width < 0.15
+    # absolute: the import counts the painted edge lines (~1 cm each side) as road; at the
+    # measured 0.14 m road that is ~17 %, at the old 0.27 m guess it was ~9 %
+    assert abs(res.spec.width - true.width) < 0.03
     assert abs(res.spec.to_track().length - true.length) / true.length < 0.03
 
 
@@ -214,14 +216,16 @@ def test_class_mat_track_file():
     spec = TrackSpec.load(p)
     tr = spec.to_track()
     assert spec.source["kind"] == "traced"
-    assert 8.0 < tr.length < 10.0
+    # scale-free: the photo fixes shapes in road widths; the metre scale follows the
+    # measured road width (0.14 m nominal since 2026-12-21, KI-36)
+    assert 30 < tr.length / tr.width < 36
     x, y, yaw = tr.pose_at(0.0)
     assert abs(yaw + np.pi / 2) < 0.15            # starts down the left straight (mat chevrons)
     assert x < 0                                  # on the left side of the mat
     rep = check(tr)
-    # the class mat is tight: R ~ 0.10 m at the given scale (documented, KI-27)
+    # the class mat is tight: tightest left turn R ~ 0.35 road widths (KI-27, KI-36)
     left = next(c for c in rep.checks if c.name == "turn_radius_left")
-    assert 0.08 < left.value < 0.13
+    assert 0.30 < left.value / tr.width < 0.45
 
 
 # ------------------------------------------------------------------ web API

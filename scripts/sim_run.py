@@ -88,7 +88,22 @@ def main() -> None:
     ap.add_argument("--laps", type=int, default=2)
     ap.add_argument("--time", type=float, default=60.0)
     ap.add_argument("--latency", type=float, default=None, help="video latency (s)")
-    ap.add_argument("--max-throttle", type=float, default=0.5)
+    ap.add_argument("--vehicle", choices=["default", "measured"], default="default",
+                    help="measured = the real car on the pink mat 2026-12-22 (model units, PROVISIONAL)")
+    ap.add_argument("--controller-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a ControllerParams field (as live_server --param)")
+    ap.add_argument("--det-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a DetectorParams field (as live_server --det-param)")
+    ap.add_argument("--max-throttle", type=float, default=None,
+                    help="throttle cap (default: 1.0 with --controller, else 0.5); live used 0.5")
+    ap.add_argument("--road-width", type=float, default=None, help="detector road width (as live_server)")
+    ap.add_argument("--keep-going", action="store_true",
+                    help="do not stop at the first departure (the real car keeps going until it stops itself)")
+    ap.add_argument("--throttle-dead-zone", type=float, default=None,
+                    help="controller model dead zone (as live_server)")
+    ap.add_argument("--live-config", action="store_true",
+                    help="the live pink-mat setup of 2026-12-22: measured vehicle, latency 0.15, road width "
+                         "0.068, dead zone 0.40, max throttle 0.5 and the live --param/--det-param values")
     ap.add_argument("--random-style", action="store_true", help="random colours (NFR-08)")
     ap.add_argument("--no-artifacts", action="store_true")
     ap.add_argument("--video", action="store_true")
@@ -103,6 +118,16 @@ def main() -> None:
         print(json.dumps(res, indent=2))
         (out_dir / "bench.json").write_text(json.dumps(res, indent=2))
         return
+    if a.live_config:
+        a.vehicle = "measured"
+        a.latency = 0.15 if a.latency is None else a.latency
+        a.road_width = 0.068 if a.road_width is None else a.road_width
+        a.throttle_dead_zone = 0.40 if a.throttle_dead_zone is None else a.throttle_dead_zone
+        a.max_throttle = 0.5 if a.max_throttle is None else a.max_throttle
+        a.det_param = ["seed_inlier_update=1", "seed_component=1", "line_trace=1"] + a.det_param
+        a.controller_param = ["corner_entry_mps=0.06", "corner_speed_mps=0.08", "turn_lookahead_m=0.18",
+                              "chain_trigger_m=0.12", "hint_hold_s=0.15", "commit_enable=1"] + a.controller_param
+        a.controller = a.controller or "pure_pursuit"
     cfg = SimConfig()
     if a.latency is not None:
         cfg.video_latency = a.latency
@@ -134,10 +159,34 @@ def main() -> None:
             lat = cfg.video_latency
             ctrl = ControllerSpec(a.controller, d.get("params", {}), d.get("gains", {})).build(
                 lat, cam.camera_ahead_of_rear_axle_m)
-        env = SimEnv(tr, cam, config=cfg, seed=seed,
+            for it in a.controller_param:
+                k, _, v = it.partition("=")
+                if not hasattr(ctrl.p, k) or k == "model":
+                    sys.exit(f"unknown controller parameter: {k}")
+                setattr(ctrl.p, k, type(getattr(ctrl.p, k))(float(v)))
+            if a.throttle_dead_zone is not None:
+                ctrl.p.model.throttle_dead_zone = a.throttle_dead_zone
+            ctrl.reset()
+        from racelab.perception.classical import DetectorParams as _DP
+        w = a.road_width
+        dp = _DP(work_width=cfg.width) if w is None else _DP(
+            work_width=cfg.width, road_width_init_m=w, road_width_range_m=(0.7 * w, 1.5 * w))
+        for it in a.det_param:
+            k, _, v = it.partition("=")
+            cur = getattr(dp, k, None)
+            if not isinstance(cur, (bool, int, float)):
+                sys.exit(f"unknown or non-scalar detector parameter: {k}")
+            setattr(dp, k, type(cur)(float(v)))
+        vp = None
+        if a.vehicle == "measured":
+            from racelab.simulation.vehicle import xk6401_measured
+            vp = xk6401_measured()
+        env = SimEnv(tr, cam, vehicle=vp, config=cfg, seed=seed,
                      artifacts=CameraArtifacts.off() if a.no_artifacts else None)
-        r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl,
-                        max_throttle=1.0 if ctrl is not None else a.max_throttle,
+        mt = a.max_throttle if a.max_throttle is not None else (1.0 if ctrl is not None else 0.5)
+        r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl, det_params=dp,
+                        stop_on_departure=not a.keep_going,
+                        max_throttle=mt,
                         video_path=out_dir / f"{tr.name}.mp4" if a.video else None, detector=detector)
         d = asdict(r)
         d["seed"] = seed

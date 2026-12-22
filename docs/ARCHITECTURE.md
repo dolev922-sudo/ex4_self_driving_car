@@ -139,6 +139,23 @@ PyAV with low-delay options (`fflags=nobuffer`, `flags=low_delay`, `max_delay=0`
 ffmpeg subprocess pipe, and NVDEC (`hevc_cuvid`) if available — each with a dedicated
 grab thread.
 
+Additional latency benchmark items (owner, 2026-12-21; some are not run yet):
+- (a) RTSP over **UDP vs TCP** (`rtsp_transport`).
+- (b) Decoder **single thread / slice threads vs the FFmpeg default** (frame threading).
+- (c) **Display decoupled from the control loop**: drawing or `imshow` must never sit
+  between frame grab and command; the UI reads the latest frame from its own thread.
+- (d) **NVDEC** (`hevc_cuvid`) as a measurement only, not a dependency.
+- (e) Read-only check whether another RTSP stream exists (e.g. `live/ch00_0` next to the
+  verified `live/ch00_1`) with a different latency. Read-only: no commands are sent.
+
+**Windows checklist before latency measurements and races:**
+- Wi-Fi adapter power saving off (Device Manager → adapter → Power Management /
+  Advanced → power saving mode off).
+- Laptop on mains power, Windows power mode "Best performance".
+- Close OneDrive and other network-heavy apps (sync, updates, VPN, browsers streaming).
+- Disconnect the phone app from the car (only one controller on the car).
+- Laptop close to the car.
+
 **Measurement method (no stopwatch):** a "glass-to-glass" tool shows a full-screen
 pattern that toggles black/white (and a frame counter as a binary code) on the
 laptop screen; the car camera looks at the screen; the tool detects the toggle in the

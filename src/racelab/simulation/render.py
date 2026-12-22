@@ -29,6 +29,15 @@ def _bgr(rgb) -> tuple[int, int, int]:
 class WorldMap:
     def __init__(self, track: Track, res: float = 0.002, margin: float = 0.6, seed: int = 0) -> None:
         self.track, self.res = track, res
+        tex = getattr(track, "texture", None)
+        if tex:
+            img = cv2.imread(str(tex["path"]), cv2.IMREAD_COLOR)
+            if img is None:
+                raise FileNotFoundError(f"track texture not readable: {tex['path']}")
+            self.res, self.x0, self.y1 = float(tex["res"]), float(tex["x0"]), float(tex["y1"])
+            self.h, self.w = img.shape[:2]
+            self.image = img
+            return
         x0, y0, x1, y1 = track.bounds(margin)
         self.x0, self.y1 = x0, y1
         self.w = int(math.ceil((x1 - x0) / res))
@@ -135,8 +144,9 @@ class FpvRenderer:
         self.ground = np.isfinite(z) & (z > 0) & (z < max_range)
         self.xc = np.where(self.ground, x, 0).astype(np.float32)
         self.zc = np.where(self.ground, z, 0).astype(np.float32)
-        top = np.array(_bgr(self.art.sky_top), np.float32)
-        bot = np.array(_bgr(self.art.sky_bottom), np.float32)
+        tex = getattr(world.track, "texture", None) or {}
+        top = np.array(_bgr(tex.get("sky_top", self.art.sky_top)), np.float32)
+        bot = np.array(_bgr(tex.get("sky_bottom", self.art.sky_bottom)), np.float32)
         f = np.linspace(0, 1, height, dtype=np.float32)[:, None, None]
         self.backdrop = np.broadcast_to(top * (1 - f) + bot * f, (height, width, 3)).astype(np.uint8)
         yy, xx = np.mgrid[0:height, 0:width]

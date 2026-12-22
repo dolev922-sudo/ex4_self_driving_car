@@ -53,7 +53,13 @@ plausibility check only, not a measurement.
 | Visible barrel distortion; horizon ≈ 55% of image height from the top | | PROVISIONAL (visual) |
 | Horizon at 0.555·H on a straight road (vanishing point, video 2026110811251900 frame 707) | | PROVISIONAL (measured on video 2026-12-16) |
 | Equidistant (fisheye) 120° model fits better than pinhole (bird's-eye render comparison) | | PROVISIONAL |
-| Road width of the class mat ≈ 0.25–0.28 m (two edge lines in one image row / BEV) | | PROVISIONAL (from video; owner to measure) |
+| Road width of the class mat ≈ 0.25–0.28 m (two edge lines in one image row / BEV) | | SUPERSEDED — contradicts the owner's measurement below (KI-36) |
+| Road width of the mat, edge to edge (whole road, both lanes): **0.12–0.16 m** (width varies along the mat); 0.14 m used as nominal. The owner's track videos were recorded on this same mat | | VERIFIED-USER (ruler + owner statement, 2026-12-21) |
+| Road width read by the current camera model on those videos: median 0.219 m (p10-p90 0.187-0.249) and 0.210 m (0.168-0.268); every 3rd frame with confidence > 0.6 (n = 164 / 169) → model ground scale is ~0.65x too large (0.56-0.74 over the 0.12-0.16 m range) | | VERIFIED-CODE (2026-12-21) |
+| The car used in the owner's videos may not be the owner's car; its steering may be stronger | | VERIFIED-USER (owner statement, 2026-12-21) |
+| On the floor, full lock, raw throttle 132 (normalized 0.4): the car barely moved (~1 cm in 10 s per side) → floor dead zone is at least ~0.4 normalized (raw >= 132), far above the 0.08 ASSUMPTION in the controller/sim models. Owner note: right side 'tighter' | | VERIFIED-USER (circle test 2026-12-21, log `recordings/stand_tests/20261221_153403_circle.json`) |
+| Camera model **effective height 0.0209 m** (ground scale x0.6527 = 0.14 / 0.2145) replaces 0.032 m in `configs/camera/xk6401_provisional.json`; lens height 32 mm stays the physical measurement. After the change the detector reads 0.127 m / 0.123 m median road width on the two videos (valid 87.1 % / 88.0 %) | | CALIBRATED (from the measured road width, 2026-12-21); residual cause open (KI-36) |
+| A **second mat** (not the class mat) used for the first autonomous runs 2026-12-21: white road, black edge lines, black dashed centre line, on a grey office floor. Width UNKNOWN; the detector follows one lane (tracked width at its 0.10 m lower clamp) | | VERIFIED-USER (owner: different mat) + VERIFIED-CODE (race videos `recordings/races/20261221_19*_car`) |
 | Track recordings (owner): 1920×1080 H.264, avg 25 FPS, VFR (Δt σ ≈ 16.6 ms, 5–122 ms) | | VERIFIED-CODE (decoded 2026-12-16) |
 | Intrinsics, distortion, pitch/roll/yaw | — | UNKNOWN |
 | Camera-to-display latency ≈ 1.06 s with instructor code | | PROVISIONAL (stopwatch) |
@@ -134,9 +140,49 @@ with H-STEER-1** (linear servo, offset neutral). The left lock sits at the instr
 clamp (≈ 60), not far below it. Profile end points updated to 64 / 200. Angles in
 degrees and the exact centre are still to be measured (M9).
 
+### 5.1 Overhead floor video — effective steering angle (2026-12-21) — PROVISIONAL
+
+Phone video from above, ruler for reference, 28 s, two constant-steer arcs.
+Method: per-frame tracking of the car body pose (OpenCV); scale from car length 65.6 mm;
+turning radius from a yaw-vs-arc-length regression (cross-checked with a circle fit and
+sub-intervals); effective steering angle = atan(WB / R_rear), WB = 41.6 mm. Body centre
+assumed 20.8 mm ahead of the rear axle (equal overhangs — ASSUMPTION).
+
+| Arc | Heading change | Path length | R_rear | Effective steering | Status |
+|---|---|---|---|---|---|
+| 1 (LEFT) | 27° | ~80–95 mm | ~0.19–0.22 m | ~11° (circle fit 14°) | PROVISIONAL |
+| 2 (RIGHT) | 53° | ~85–90 mm | ~0.07–0.09 m | ~25° (circle fit 30°) | PROVISIONAL |
+
+- Speed during the test ~7–12 mm/s (very low): tyre slip at racing speed is not represented.
+- Consistent with the earlier external wheel observation (−8° / +25°): right travel ≈ 2×
+  left. Supports H-STEER-1 (neutral offset / trim).
+- UNKNOWN: the raw steering bytes commanded in each arc and whether they were full lock.
+  Direction assumes front = headlight end and forward motion. Note: every floor `circle`
+  run logged on 2026-12-21 (`recordings/stand_tests/20261221_15*_circle.json`) commanded
+  raw 64 for LEFT and raw 200 for RIGHT (the profile ends); whether this video belongs to
+  one of those runs is not confirmed.
+- Next: repeat with known raw values (e.g. 64, 80, 100, 128, 160, 192, and below 64 for
+  left), one constant value per run, to build the asymmetric calibration map.
+
 Design consequence: steering mapping = monotone piecewise-curve
 `normalized ∈ [-1,1] → raw byte` with separate left/right branches, a dead-band and
 saturation, stored in a versioned calibration profile.
+
+### 5.2 Pink mat, manual laps + photo (2026-12-22) — PROVISIONAL
+
+Owner drove two full laps by keyboard (`recordings/races/20261222_213446_car`, throttle cap 0.5
+with `--throttle-raw-max 170`), plus a top-down photo of the mat with the car for scale.
+- **Steering centre:** at raw 100 the car yaws left (+14 px/frame image shift, both manual runs);
+  at raw 108 ≈ straight (−1.6 px/frame median). → `--steering-center-raw 108`. PROVISIONAL.
+- **Yaw rate at full lock, throttle 0.5:** right ≈ 56 °/s, left ≈ 37 °/s (image shift, equidistant
+  lens f = 611 px). Right is ~1.5x sharper.
+- **Speed:** straight 0.10–0.14 model m/s (≈0.14–0.19 m/s real) at throttle 0.44–0.5 from dash
+  motion; lap 2 took 19.7 s for 2.78 m real.
+- **Throttle at lock:** the car once stalled at full lock with throttle 0.46 (run
+  `20261222_215441_car`); 0.5 moved it (manual laps).
+- **Pink mat (photo, scale = car length 72.3 px = 65.6 mm):** mat ≈ 0.67 × 0.95 m; road 11.2 cm
+  line-centre to line-centre; lap 2.78 m; turns R90, U-right (R ≈ 6–9 cm on the centre line),
+  L76, L80, U-right, R76. The camera model sees this road as 8.1 cm (KI-44).
 
 ## 6. Powertrain / sensors
 

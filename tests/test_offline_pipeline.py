@@ -12,7 +12,7 @@ from racelab.perception.camera import CameraModel
 from racelab.video.file_source import iter_frames
 from synth import render
 
-CAM = CameraModel(0.032, 120.0, 0.555)
+CAM = CameraModel(0.0209, 120.0, 0.555)   # effective height (KI-36)
 N = 30
 
 

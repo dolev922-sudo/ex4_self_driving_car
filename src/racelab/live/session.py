@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import cv2
@@ -33,6 +33,11 @@ class SessionConfig:
     max_throttle: float = 0.3          # car default (SafetyLimits); sim may raise it
     max_frame_age_s: float = 0.5
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
+    throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
+    road_width_m: float | None = None        # detector road/lane width for this mat (default 0.14, class mat)
+    auto_width: bool = False                 # measure the width at each start (fallback: road_width_m)
+    controller_overrides: dict = field(default_factory=dict)  # ControllerParams fields (live tuning)
+    detector_overrides: dict = field(default_factory=dict)    # DetectorParams scalar fields (per mat)
     jpeg_quality: int = 75
     realtime: bool = True              # sim: pace to wall clock
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
@@ -52,7 +57,8 @@ class LiveSession:
         self.slot = command_slot if command_slot is not None else LatestValue()
         self.supervisor = SafetySupervisor(self.slot, SafetyLimits(max_throttle=self.cfg.max_throttle,
                                                                    max_frame_age_s=self.cfg.max_frame_age_s))
-        self.detector = ClassicalLaneDetector(plant.camera, DetectorParams(work_width=640))
+        self._width_cal_reported = None
+        self.detector = ClassicalLaneDetector(plant.camera, self._det_params())
         self.perception = "classical"
         self._segmenter = None
         self.specs = controller_specs or {}
@@ -66,11 +72,24 @@ class LiveSession:
         self.jpeg: LatestValue[bytes] = LatestValue()
         self.telemetry: LatestValue[dict] = LatestValue()
         self._stop_evt = threading.Event()
+        self._reset_detector = threading.Event()
         self._thread = threading.Thread(target=self._run, name="live-control", daemon=True)
         self.loop_hz = 0.0
         self._last_frame_wall: float | None = None
 
     # ------------------------------------------------------------------ setup
+    def _det_params(self) -> DetectorParams:
+        w = self.cfg.road_width_m
+        dp = DetectorParams(work_width=640) if w is None else DetectorParams(
+            work_width=640, road_width_init_m=w, road_width_range_m=(0.7 * w, 1.5 * w))
+        dp.auto_width = bool(self.cfg.auto_width)
+        for k, v in self.cfg.detector_overrides.items():
+            cur = getattr(dp, k, None)
+            if not isinstance(cur, (bool, int, float)):
+                raise ValueError(f"unknown or non-scalar detector parameter: {k}")
+            setattr(dp, k, type(cur)(v))
+        return dp
+
     def controller_names(self) -> list[str]:
         """Classical controllers, plus ``learned`` when a learned spec with weights exists
         (M7; experimental - not the default, see KI-32)."""
@@ -84,7 +103,13 @@ class LiveSession:
         spec = self.specs.get(name, {})
         cp = ControllerParams(**spec.get("params", {}))
         cp.video_latency_s = self.cfg.video_latency_estimate_s
+        for k, v in self.cfg.controller_overrides.items():
+            if not hasattr(cp, k) or k == "model":
+                raise ValueError(f"unknown controller parameter: {k}")
+            setattr(cp, k, type(getattr(cp, k))(v))
         cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
+        if self.cfg.throttle_dead_zone is not None:
+            cp.model.throttle_dead_zone = float(self.cfg.throttle_dead_zone)
         if name == "learned":
             from racelab.controllers.learned import LearnedController
             return LearnedController(cp, spec["gains"]["weights"])
@@ -112,6 +137,10 @@ class LiveSession:
         if self._last_frame_wall is None or now() - self._last_frame_wall > self.cfg.max_frame_age_s:
             raise RuntimeError("no recent camera frame - check the video stream before starting")
         self.controller.reset()
+        # Re-learn the road colour from the patch in front of the car at every Start: a model
+        # seeded earlier (e.g. while the car sat on the floor) otherwise never re-seeds,
+        # because the seed must agree with the old model (seen on the real car 2026-12-21).
+        self._reset_detector.set()
         self.supervisor.arm(authorized=True, reason="ui start")
 
     def disarm(self) -> None:
@@ -146,7 +175,7 @@ class LiveSession:
         if self.supervisor.state == SafetyState.ARMED:
             raise RuntimeError("stop the car before switching perception")
         if mode == "classical":
-            det = ClassicalLaneDetector(self.plant.camera, DetectorParams(work_width=640))
+            det = ClassicalLaneDetector(self.plant.camera, self._det_params())
         else:
             if self._segmenter is None:
                 try:
@@ -157,7 +186,7 @@ class LiveSession:
                 if self._segmenter is None:
                     raise RuntimeError("no road model in models/road_unet (scripts/train_segmentation.py)")
             from racelab.perception.neural import NeuralLaneDetector
-            det = NeuralLaneDetector(self.plant.camera, self._segmenter, DetectorParams(work_width=640), mode=mode)
+            det = NeuralLaneDetector(self.plant.camera, self._segmenter, self._det_params(), mode=mode)
         with self._lock:
             self.detector = det
             self.perception = mode
@@ -196,12 +225,18 @@ class LiveSession:
                 last_idx = obs.index
                 self._last_frame_wall = now()
                 t0 = time.perf_counter()
+                if self._reset_detector.is_set():
+                    self._reset_detector.clear()
+                    self.detector.reset()
                 est = self.detector.detect(obs.image)
                 t1 = time.perf_counter()
                 perc_ms = 1000 * (t1 - t0)
                 age_est = (t - obs.t_receive) + self.cfg.video_latency_estimate_s
                 out = ctrl.step(est.center_xz[:, 0], est.center_xz[:, 1],
-                                est.confidence if est.valid else 0.0, t, frame_age_s=age_est)
+                                est.confidence if est.valid else 0.0, t, frame_age_s=age_est,
+                                turn_hint=getattr(est, "turn_hint", None),
+                                centre_line=getattr(est, "centre_line", None),
+                                road_width=getattr(est, "road_width_m", None))
                 ctrl_ms = 1000 * (time.perf_counter() - t1)
             if mode == "manual":
                 mc, mt = manual
@@ -262,11 +297,28 @@ class LiveSession:
             "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle,
             "perception": self.perception, "recording": None if self.recorder is None else self.recorder.dir.name,
             "last_race": self.last_race, **info,
+            **self._width_telemetry(est),
         }
         self.telemetry.publish(tel)
         rec = self.recorder
         if rec is not None:
             rec.add(self.plant.now(), obs.index, obs.image, img, tel)
+
+    def _width_telemetry(self, est) -> dict:
+        w = getattr(est, "road_width_m", None)
+        cal = getattr(self.detector, "width_calibration", None)
+        if not getattr(getattr(self.detector, "p", None), "auto_width", False):
+            src = "fixed"
+        elif cal is None:
+            src = "measuring"
+        else:
+            src = "auto" if cal.get("ok") else "auto failed - default"
+        if cal is not None and cal is not self._width_cal_reported:
+            self._width_cal_reported = cal
+            msg = (f"road width measured: {100 * cal['width_m']:.1f} cm (model units), spread {cal['spread']:.2f}"
+                   if cal.get("ok") else f"road width measurement inconsistent ({cal}); using the default")
+            print(msg, flush=True)
+        return {"road_width_cm": None if w is None else round(100 * float(w), 1), "road_width_src": src}
 
     def status(self) -> dict:
         return self.telemetry.get() or {"state": self.supervisor.state.value, "mode": self.mode,
