@@ -44,7 +44,7 @@ class VehicleParams:
     })
 
 
-def xk6401_measured(left_lock_deg: float | None = None, profile: str = "configs/profiles/pink_v1.json") -> VehicleParams:
+def xk6401_measured(left_lock_deg: float | None = None, profile: str = "configs/profiles/pink_v2.json") -> VehicleParams:
     """The real car on the pink mat (2026-12-22), SI, from the experiment profile's vehicle section
     (the single authority, R1-P2). ``left_lock_deg`` overrides the uncertain left lock (12-18 deg,
     KI-43) for feasibility checks."""

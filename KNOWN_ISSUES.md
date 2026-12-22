@@ -262,7 +262,7 @@ See `PROJECT_STATUS.md §Questions`.
 - Manual lap `20261222_213446_car`, SI: 0.109 m on the start straight, 0.13–0.14 in the first
   turns, 0.077 m on later straights. The running width estimate is not held to the start measurement.
 
-## KI-48 · 2026-12-22 · Open — Pink track is at the physical limit of the modelled car
+## KI-48 · 2026-12-22 · Resolved 2026-12-23 (D-052) — Pink track is at the physical limit of the modelled car
 - ORACLE (perfect pose, no perception), profile pink_v1, constant speed, lookahead 0.04-0.06 m:
   the only valid lap is left lock 18 deg, 0.04 m/s, centre line (46 s). 0.06-0.30 m/s and all left
   lock 12 deg runs leave the road. Departures: both right U-turns (173/175 deg, min R ~8.2 cm) and
@@ -272,3 +272,8 @@ See `PROJECT_STATUS.md §Questions`.
 - K = 30, the left lock (12-18 deg, KI-43) and v_max are PROVISIONAL. The owner's manual lap shows
   the real car can drive the track, so the model may be pessimistic. The camera pipeline cannot do
   better than the oracle: these values must be measured before tuning the controller (R1-P7).
+
+## KI-49 · 2026-12-23 · Open — Speed map conflicts between drives
+- Manual-lap VO: ~0.10 m/s at throttle 0.5 straight (n=12 steady samples) and 0.08-0.12 at lock,
+  no slow-down at lock. Earlier: ~0.18 m/s at 0.47 straight and a stall at 0.46 at lock (run 10).
+  Possible causes: battery level, floor, camera scale (KI-36). pink_v2 uses the manual-lap values.

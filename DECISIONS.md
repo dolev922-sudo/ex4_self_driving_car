@@ -608,3 +608,15 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   controllers / perception / live / web / safety / hardware / video never touch ground truth
   (allow-list: SimPlant.info lap display).
 - Result: KI-48. Next: measure the car's turning (left/right lock, understeer) before tuning anything.
+
+## D-052 — Vehicle model from the owner's manual lap; profile pink_v2 (recovery R1, P7, 2026-12-23)
+- **Why:** KI-48 - the oracle could not drive the pink track with pink_v1, yet the owner drove it
+  manually, so the model was wrong, not the car.
+- **What:** `scripts/vehicle_from_video.py` measures turning from recorded drives (no hardware).
+  `configs/profiles/pink_v2.json`: right lock 38 / left 18 deg geometric with K=30 (= effective 31 /
+  12.5 deg at the measured speeds), v_max 0.6, dead zone 0.40 also at lock. pink_v2 is the default
+  for `--live-config`, `xk6401_measured()` and `oracle_check.py`; v1 kept.
+- **Evidence (ORACLE, never scored):** pink_v2, left 18: valid laps on the best line at 0.06 / 0.08 /
+  0.10 m/s (36.7 / 28.9 / 24.2 s), centre line at 0.06 / 0.08 m/s; faster leaves the road.
+  Camera pipeline in the sim with pink_v2: 0/6 valid laps -> the remaining fault is turn detection /
+  control (P5-P6), not the car.

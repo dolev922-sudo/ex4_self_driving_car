@@ -11,7 +11,7 @@ from racelab.live.session import LiveSession, SessionConfig
 from racelab.profile import Profile
 from racelab.simulation.vehicle import VehicleParams, xk6401_measured
 
-PINK = "configs/profiles/pink_v1.json"
+PINK = "configs/profiles/pink_v2.json"
 
 
 def test_profile_loads_and_is_si():

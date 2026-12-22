@@ -106,7 +106,7 @@ def main() -> None:
                     help="experiment profile (configs/profiles/*.json), the same file as live_server --profile: "
                          "camera, vehicle (simulator AND controller model), latency, cap, perception, controller")
     ap.add_argument("--live-config", action="store_true",
-                    help="shorthand for --profile configs/profiles/pink_v1.json")
+                    help="shorthand for --profile configs/profiles/pink_v2.json")
     ap.add_argument("--auto-width", action="store_true", help="measure the road width at start (as live)")
     ap.add_argument("--random-style", action="store_true", help="random colours (NFR-08)")
     ap.add_argument("--no-artifacts", action="store_true")
@@ -124,7 +124,7 @@ def main() -> None:
         return
     prof = None
     if a.live_config and not a.profile:
-        a.profile = "configs/profiles/pink_v1.json"
+        a.profile = "configs/profiles/pink_v2.json"
     if a.profile:
         from racelab.profile import Profile
         prof = Profile.load(a.profile)

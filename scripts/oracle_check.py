@@ -3,7 +3,7 @@
 Can the vehicle in the profile physically drive the track, with perfect knowledge of its pose?
 Runs the privileged oracle (racelab.simulation.oracle) for each left-lock value, line and speed.
 
-    python scripts/oracle_check.py --track-file tracks/pink_mat.json --profile configs/profiles/pink_v1.json
+    python scripts/oracle_check.py --track-file tracks/pink_mat.json --profile configs/profiles/pink_v2.json
     python scripts/oracle_check.py ... --left-lock 12,18 --speeds 0.10,0.15,0.20,0.30 --lines centre,best
 """
 
@@ -27,7 +27,7 @@ from racelab.track_studio.spec import TrackSpec  # noqa: E402
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--track-file", default="tracks/pink_mat.json")
-    ap.add_argument("--profile", default="configs/profiles/pink_v1.json")
+    ap.add_argument("--profile", default="configs/profiles/pink_v2.json")
     ap.add_argument("--left-lock", default="12,18", help="left full-lock angles to test (deg; KI-43)")
     ap.add_argument("--speeds", default="0.10,0.15,0.20,0.30", help="m/s")
     ap.add_argument("--lines", default="centre,best")

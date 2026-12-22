@@ -196,3 +196,16 @@ with `--throttle-raw-max 170`), plus a top-down photo of the mat with the car fo
 | Throttle start of motion (stand, wheels unloaded) | raw 129 still, **130 spins** | VERIFIED-USER (2026-12-17, single trial; loaded threshold on the floor UNKNOWN) |
 | Throttle→speed curve, latency, braking | — | UNKNOWN |
 | Wi-Fi 2.4 GHz, one client | MANUFACTURER |
+
+
+### Turning from the manual lap (2026-12-23, PROVISIONAL)
+Floor visual odometry of `20261222_213446_car` (owner, manual, full lock +-1, throttle 0.5,
+`scripts/vehicle_from_video.py`; command -> motion lag 0.35 s):
+
+| Command | Speed | Rear-axle radius | Effective angle |
+|---|---|---|---|
+| full right (+1) | 0.083 m/s | 0.069 m | 31.2 deg |
+| full left (-1) | 0.119 m/s | 0.187 m | 12.5 deg |
+| straight (0) | 0.102 m/s | - | - |
+
+Distances +-7 % (camera scale, KI-36). Right turns are ~2.7x tighter than left.
