@@ -436,3 +436,30 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   (steering -0.1 to -0.19) and no opening cue fired. Left lock is the weak side (floor arcs:
   R_rear ~0.2 m left vs ~0.08 m right, HARDWARE_FACTS section 5).
 
+
+## D-042 · 2026-12-22 · Accepted (owner: "build it") — Dash chain: sharp-turn cue, chain path, remembered turn side
+- Hallway race `20261222_180736_car`, final stop: the dashed line turned left from -30 to
+  -85 deg within 0.08-0.16 m, the quadratic path stayed near straight, the opening cue did
+  not fire, and the turn side from an earlier cue was forgotten after `corner_memory_s`
+  (0.5 s) - the road was lost 0.55 s after the turn was seen. The car held -0.1 and stopped.
+- Detector: dashes (D-041) are linked from the nearest confirmed one outward (gap <= 0.07 m,
+  <= 60 deg bend per link). A link heading >= `dash_turn_deg` (60 deg) gives a turn cue
+  `(side, distance, "chain")`; with `dash_chain_path` the centre path follows the chain
+  beyond the first dash and continues 0.08 m along its last heading. `dash_polarity="any"`
+  also accepts bright dashes (sim white dashes); default "dark" (black dashes on the mats).
+- Controller: a chain cue keeps its side for `chain_memory_s` (1.5 s) while the visible road
+  stays shorter than `corner_entry_vis_m` (cleared when the road ahead is long again), so a
+  later loss of the road turns that way (corner mode). Options kept off by default:
+  `chain_trigger_m` (corner mode as soon as the chain turn is close) and `wide_entry_frac`
+  / `wide_entry_sides` (keep to the outside before a sharp turn).
+- Replay of the final turn: cue L at 0.14 -> 0.10 m (frames 345-351); at the loss (frame
+  366) corner mode full left instead of a stop. Whether the weak left lock makes the turn
+  is unknown until a car run.
+- Sim (PP; class mat 12 seeds / random 16 / narrow 12; held-out 50 = clean of 50):
+  no chain 11/16/12, held-out 48; chain at 40 deg 11/14/11; any polarity 7/13/8;
+  chain_trigger 0.12 2/7/4; memory 1.5 s without the long-view reset: held-out 46;
+  with the reset (default): held-out 48. Wide entry 0.5 both sides 9/14/11; left only
+  12/14/11 (sim steering is symmetric, so it cannot show the benefit for a weak left lock).
+- Final defaults: sim class mat 11/12, random 16/16, narrow 12/12 (= no chain); held-out
+  PP 96 %, PID 86 %, MPC 78 % (before D-042: 96 / 86 / 80).
+

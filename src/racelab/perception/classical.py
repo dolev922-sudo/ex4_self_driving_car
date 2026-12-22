@@ -79,6 +79,17 @@ class DetectorParams:
     dash_centre_tol: float = 0.3
     dash_min_count: int = 2
     dash_memory_frames: int = 15        # keep the dashed-line offset this many frames
+    dash_polarity: str = "dark"         # "dark" (black dashes) or "any" (also bright dashes)
+    # dash chain (D-042): link dashes from the nearest one outward (gap <= dash_chain_gap_m,
+    # heading change <= dash_chain_bend_deg per link). Where the chain heading passes
+    # dash_turn_deg the road turns sharply: a turn cue (side, distance), and with
+    # dash_chain_path the centre path follows the chain beyond the first dash.
+    dash_chain_gap_m: float = 0.07
+    dash_chain_bend_deg: float = 60.0
+    dash_chain_min: int = 3
+    dash_turn_deg: float = 60.0
+    dash_chain_path: bool = True
+    dash_chain_extend_m: float = 0.08   # continue the path past the last dash along its heading
     dash_confirm_frames: int = 3        # consecutive frames with dashes before they are used
     dash_max_offset: float = 0.2        # |dashed line - edge centre| <= this * width
     dash_min_aspect: float = 2.0        # a dash is elongated ...
@@ -281,6 +292,12 @@ class ClassicalLaneDetector:
                 self._dash_hits = 0
         else:
             self._dash_hits = 0
+        chain = self._dash_chain(dashes, self._dashes_used) if n_dash else []
+        chain_turn = _chain_turn(chain, p.dash_turn_deg) if len(chain) >= p.dash_chain_min else None
+        if chain_turn is not None:
+            th = self._turn_hint
+            if th is None or th[0] != chain_turn[0] or chain_turn[1] < th[1]:
+                self._turn_hint = chain_turn
         if self._dash_off is not None:
             if n_dash == 0:
                 self._dash_t += 1
@@ -306,6 +323,22 @@ class ClassicalLaneDetector:
         z_end = z_far if z_far is not None else self.p.z_min_m + 0.3 * (self.p.z_max_m - self.p.z_min_m)
         keep = self.zs <= z_end
         cxz = np.stack([center_x[keep], self.zs[keep]], axis=1)
+        if p.dash_chain_path and chain_turn is not None:
+            # sharp turn ahead: the fitted path (x as a polynomial of z) cannot bend sideways;
+            # follow the chain of dash centres beyond the first dash instead
+            cz0 = chain[0][1]
+            near_part = cxz[cxz[:, 1] < cz0]
+            pts_c = np.array([[c[0], c[1]] for c in chain])
+            seg = [near_part] if len(near_part) else []
+            prev = near_part[-1] if len(near_part) else pts_c[0]
+            if p.dash_chain_extend_m > 0:
+                h = np.radians(chain[-1][2])
+                pts_c = np.vstack([pts_c, pts_c[-1] + p.dash_chain_extend_m * np.array([np.sin(h), np.cos(h)])])
+            for q in pts_c:
+                n_ = max(1, int(np.hypot(*(q - prev)) / p.cell_m))
+                seg.append(prev + (q - prev) * (np.arange(1, n_ + 1)[:, None] / n_))
+                prev = q
+            cxz = np.concatenate(seg, axis=0)
         u, v = self.cam.ground_to_image(cxz[:, 0], cxz[:, 1], W0, H0)
         c_px = np.stack([u, v], axis=1)
 
@@ -322,7 +355,8 @@ class ClassicalLaneDetector:
             center_xz=cxz, center_px=c_px, left_px=to_px(lefts), right_px=to_px(rights),
             road_width_m=self._width, seed_ok=seed_ok,
             debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
-                   "both_rows": both, "rows_seen": rows_seen, "dashes": n_dash},
+                   "both_rows": both, "rows_seen": rows_seen, "dashes": n_dash,
+                   "chain": len(chain), "chain_turn": chain_turn},
             turn_hint=self._turn_hint)
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)
@@ -462,7 +496,10 @@ class ClassicalLaneDetector:
         L = lab[..., 0]
         sd = float(np.sqrt(self._cov[0, 0]))
         thr = self._mu[0] - max(p.dash_dark_min, 4.0 * sd)
-        dark = (L < thr).astype(np.uint8)
+        dark = (L < thr)
+        if p.dash_polarity == "any":
+            dark |= L > self._mu[0] + max(p.dash_dark_min, 4.0 * sd)
+        dark = dark.astype(np.uint8)
         n, lab_i, stats, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
         if n <= 1:
             return []
@@ -491,6 +528,36 @@ class ClassicalLaneDetector:
             step = max(1, len(gx) // 12)
             out.append((float(gx.mean()), float(gz.mean()), list(zip(gx[::step], gz[::step]))))
         return out
+
+    def _dash_chain(self, dashes: list, seeds: list) -> list:
+        """Chain of dash centres from the nearest confirmed (near-centre) dash outward."""
+        p = self.p
+        if not seeds:
+            return []
+        start = min(seeds, key=lambda d: d[1])
+        chain = [start]
+        rest = [d for d in dashes if d is not start and not (d[0] == start[0] and d[1] == start[1])]
+        heading = _dash_axis_heading(start[2], 0.0)
+        while rest:
+            cx, cz = chain[-1][0], chain[-1][1]
+            best, best_d = None, None
+            for d in rest:
+                dx, dz = d[0] - cx, d[1] - cz
+                dist = float(np.hypot(dx, dz))
+                if dist < 1e-4 or dist > p.dash_chain_gap_m:
+                    continue
+                h = float(np.degrees(np.arctan2(dx, dz)))
+                if abs(_ang_diff(h, heading)) > p.dash_chain_bend_deg:
+                    continue
+                if best_d is None or dist < best_d:
+                    best, best_d, best_h = d, dist, h
+            if best is None:
+                break
+            chain.append(best)
+            heading = best_h
+            rest = [d for d in rest if d is not best]
+        return [(c[0], c[1]) + ((float(np.degrees(np.arctan2(c[0] - chain[i - 1][0], c[1] - chain[i - 1][1])))
+                                 if i else _dash_axis_heading(c[2], 0.0)),) for i, c in enumerate(chain)]
 
     def _find_dashes(self, holes: np.ndarray, road: np.ndarray, valid: np.ndarray) -> list:
         """Dark blobs enclosed by road (before hole filling): (x, z, [(x, z) cells])."""
@@ -614,6 +681,29 @@ class ClassicalLaneDetector:
         self._track = (1 - g) * self._track + g * fitted
         self._track_conf = 0.7 * self._track_conf + 0.3 * conf
         return self._track
+
+
+def _ang_diff(a: float, b: float) -> float:
+    return (a - b + 180.0) % 360.0 - 180.0
+
+
+def _dash_axis_heading(cells, ref_deg: float) -> float:
+    """Long-axis direction of a dash in degrees (atan2(dx, dz)), the one nearer ref_deg."""
+    a = np.asarray(cells, float)
+    if len(a) < 2:
+        return ref_deg
+    a = a - a.mean(axis=0)
+    w, v = np.linalg.eigh(np.cov(a.T) + 1e-12 * np.eye(2))
+    h = float(np.degrees(np.arctan2(v[0, 1], v[1, 1])))
+    return h if abs(_ang_diff(h, ref_deg)) <= 90 else _ang_diff(h + 180.0, 0.0)
+
+
+def _chain_turn(chain: list, turn_deg: float):
+    """(side, distance) of the first chain link whose heading passes turn_deg, else None."""
+    for x, z, h in chain[1:]:
+        if abs(h) >= turn_deg:
+            return (1 if h > 0 else -1, float(np.hypot(x, z)), "chain")
+    return None
 
 
 def _along_road(cells, slope: float, min_aspect: float, max_angle_deg: float) -> bool:

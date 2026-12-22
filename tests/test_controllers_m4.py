@@ -249,3 +249,31 @@ def test_racing_line_stays_in_corridor_and_is_smoother():
 def test_racing_line_off_by_default():
     from racelab.controllers.base import ControllerParams
     assert ControllerParams().racing_frac == 0.0
+
+
+def _pp():
+    return make_controller("pure_pursuit", ControllerParams())
+
+
+def test_chain_turn_side_is_remembered_until_road_is_lost():
+    c = _pp()
+    z = np.linspace(0.03, 0.25, 30)
+    x = np.zeros_like(z)
+    t = 0.0
+    for _ in range(5):
+        c.step(x, z, 0.9, t, turn_hint=(-1, 0.14, "chain")); t += 0.04
+    for _ in range(15):                           # 0.6 s of a short straight-looking path
+        c.step(x[:12], z[:12], 0.9, t); t += 0.04
+    out = None
+    for _ in range(3):
+        out = c.step(np.zeros(0), np.zeros(0), 0.0, t); t += 0.04
+    assert out.status == "corner" and out.command.steering < -0.5
+
+
+def test_wide_entry_moves_path_to_outside_of_turn():
+    p = ControllerParams(wide_entry_frac=0.5)
+    c = make_controller("pure_pursuit", p)
+    z = np.linspace(0.03, 0.25, 30)
+    x = np.zeros_like(z)
+    out = c.step(x, z, 0.9, 0.0, turn_hint=(-1, 0.20, "chain"), road_width=0.07)
+    assert out.command.steering > 0.0             # left turn ahead -> keep right first

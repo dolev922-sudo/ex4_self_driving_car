@@ -230,3 +230,10 @@ See `PROJECT_STATUS.md §Questions`.
 - Possible next steps: speed planning on the visible curvature is the main lap-time lever;
   a racing line would need a longer view (higher/tilted camera) or a track memory from lap 1.
 
+## KI-43 · 2026-12-22 · Open — Weak left steering limits left hairpins
+- Floor arcs (HARDWARE_FACTS section 5): R_rear ~0.19-0.22 m left vs ~0.07-0.09 m right;
+  raw left lock 64 (wheels stop moving below ~56-60). Sharp left turns on the mats may be
+  physically too tight. Software: chain cue + corner mode (D-042); optional
+  `--param wide_entry_frac=0.5 --param wide_entry_sides=left` (untested on the car).
+- Owner check: mechanical steering trim / servo horn position (hypothesis H-STEER-1).
+

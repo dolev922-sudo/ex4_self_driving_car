@@ -100,6 +100,12 @@ class ControllerParams:
     hint_trigger_m: float = 0.0          # >0: forced corner mode when the opening is this close (sim class mat: worse, D-040)
     hint_hold_s: float = 0.6             # keep turning this long after the opening left the view
     hint_cut_path: bool = False          # drop path points beyond the opening (sim: worse, D-040)
+    # sharp turn seen on the dashed centre line (detector cue kind "chain", D-042)
+    chain_memory_s: float = 1.5          # keep its side this long (road lost later -> turn that way)
+    chain_trigger_m: float = 0.0         # >0: corner mode when the chain turn is this close
+    wide_entry_frac: float = 0.0         # approach a sharp turn this fraction of the half-width
+    wide_entry_min_m: float = 0.10       # ... toward the outside, until the turn is this close
+    wide_entry_sides: str = "both"       # "both", "left" or "right" (only for turns that way)
     # racing line (D-041): follow the smoothest path inside a corridor of +-racing_frac * half
     # the road width around the centre line (0 = off). Sharp turns: wide in, inside apex, wide
     # out; gentle turns: small deviation. The car starts the line from where it is.
@@ -150,6 +156,8 @@ class PathController:
         self._road_w: float | None = None
         self._hint_close_t = -1e9
         self._hint_dir = 0
+        self._chain_t = -1e9
+        self._chain_dir = 0
         self._v_s: float | None = None
         self._v_t: float | None = None
         self._reset_impl()
@@ -236,7 +244,9 @@ class PathController:
             cut = z_c <= self._hint[1]
             if cut.sum() >= 3:
                 x, z_c = x[cut], z_c[cut]
-        close = self._hint is not None and self._hint[1] <= p.hint_trigger_m
+        chain = self._hint is not None and len(self._hint) > 2 and self._hint[2] == "chain"
+        trig = p.chain_trigger_m if chain else p.hint_trigger_m
+        close = self._hint is not None and self._hint[1] <= trig
         if close:
             self._hint_close_t, self._hint_dir = t, self._hint[0]
         elif self._hint_dir != 0 and t - self._hint_close_t <= p.hint_hold_s and (
@@ -253,11 +263,19 @@ class PathController:
             d = self._far_turn(x, z)
             if self._hint is not None:
                 d = self._hint[0]
+                if chain:
+                    self._chain_t, self._chain_dir = t, d
             if d != 0:
                 self._turn_dir, self._turn_t = d, t
+            elif (self._chain_dir != 0 and t - self._chain_t <= p.chain_memory_s
+                  and float(np.hypot(x, z).max()) < p.corner_entry_vis_m):
+                self._turn_dir = self._chain_dir      # sharp turn seen on the dashes: keep its side
             elif (float(np.hypot(x, z).max()) >= p.corner_entry_vis_m
                   or t - self._turn_t > p.corner_memory_s):
                 self._turn_dir = 0
+            if self._chain_dir != 0 and (t - self._chain_t > p.chain_memory_s or (
+                    not chain and float(np.hypot(x, z).max()) >= p.corner_entry_vis_m)):
+                self._chain_dir = 0             # timed out, or the road ahead is long again
             self._corner_t0 = None
         elif close and (self._corner_t0 is None or t - self._corner_t0 <= p.corner_max_s):
             self._turn_dir, self._turn_t = self._hint_dir, t
@@ -296,6 +314,12 @@ class PathController:
             self._record(t, out)
             return ControlOutput(out, None, None, 0.0, 0.0, "lost")
         x, z = x[ahead], z[ahead]
+        if (p.wide_entry_frac > 0 and self._hint is not None and self._road_w
+                and self._hint[1] >= p.wide_entry_min_m
+                and (p.wide_entry_sides == "both"
+                     or (p.wide_entry_sides == "left") == (self._hint[0] < 0))):
+            # sharp turn ahead: keep to the outside so the turn has room (weak steering side)
+            x = x - self._hint[0] * p.wide_entry_frac * self._road_w / 2
         if (p.racing_frac > 0 and self._road_w and x.size >= 4 and self._hint is None
                 and self._turn_dir == 0
                 and float(np.abs(_poly_curvature(x, z)).max()) < p.racing_max_kappa):
