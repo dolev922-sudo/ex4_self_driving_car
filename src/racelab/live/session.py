@@ -35,6 +35,7 @@ class SessionConfig:
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
     road_width_m: float | None = None        # detector road/lane width for this mat (default 0.14, class mat)
+    auto_width: bool = False                 # measure the width at each start (fallback: road_width_m)
     controller_overrides: dict = field(default_factory=dict)  # ControllerParams fields (live tuning)
     detector_overrides: dict = field(default_factory=dict)    # DetectorParams scalar fields (per mat)
     jpeg_quality: int = 75
@@ -56,6 +57,7 @@ class LiveSession:
         self.slot = command_slot if command_slot is not None else LatestValue()
         self.supervisor = SafetySupervisor(self.slot, SafetyLimits(max_throttle=self.cfg.max_throttle,
                                                                    max_frame_age_s=self.cfg.max_frame_age_s))
+        self._width_cal_reported = None
         self.detector = ClassicalLaneDetector(plant.camera, self._det_params())
         self.perception = "classical"
         self._segmenter = None
@@ -80,6 +82,7 @@ class LiveSession:
         w = self.cfg.road_width_m
         dp = DetectorParams(work_width=640) if w is None else DetectorParams(
             work_width=640, road_width_init_m=w, road_width_range_m=(0.7 * w, 1.5 * w))
+        dp.auto_width = bool(self.cfg.auto_width)
         for k, v in self.cfg.detector_overrides.items():
             cur = getattr(dp, k, None)
             if not isinstance(cur, (bool, int, float)):
@@ -291,11 +294,28 @@ class LiveSession:
             "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle,
             "perception": self.perception, "recording": None if self.recorder is None else self.recorder.dir.name,
             "last_race": self.last_race, **info,
+            **self._width_telemetry(est),
         }
         self.telemetry.publish(tel)
         rec = self.recorder
         if rec is not None:
             rec.add(self.plant.now(), obs.index, obs.image, img, tel)
+
+    def _width_telemetry(self, est) -> dict:
+        w = getattr(est, "road_width_m", None)
+        cal = getattr(self.detector, "width_calibration", None)
+        if not getattr(getattr(self.detector, "p", None), "auto_width", False):
+            src = "fixed"
+        elif cal is None:
+            src = "measuring"
+        else:
+            src = "auto" if cal.get("ok") else "auto failed - default"
+        if cal is not None and cal is not self._width_cal_reported:
+            self._width_cal_reported = cal
+            msg = (f"road width measured: {100 * cal['width_m']:.1f} cm (model units), spread {cal['spread']:.2f}"
+                   if cal.get("ok") else f"road width measurement inconsistent ({cal}); using the default")
+            print(msg, flush=True)
+        return {"road_width_cm": None if w is None else round(100 * float(w), 1), "road_width_src": src}
 
     def status(self) -> dict:
         return self.telemetry.get() or {"state": self.supervisor.state.value, "mode": self.mode,

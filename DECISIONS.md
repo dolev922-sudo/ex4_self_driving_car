@@ -357,3 +357,19 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
      races (floods 17-25 %) for every N tried (15-60) -> **rejected**.
 - New `live_server.py --det-param NAME=VALUE` (scalar DetectorParams fields).
 - Not yet tested on the car.
+
+## D-039 · 2026-12-22 · Accepted (owner: "measure the road width before driving") — Auto road width, opt-in
+- `live_server.py --auto-width` (DetectorParams.auto_width): after each Start the detector
+  measures the width with no prior for 20 good frames (both edges, >= 5 rows), accepts the
+  median if (q75-q25)/median <= 0.25 and 1.5-40 cm, then tracks within (0.7w, 1.5w);
+  otherwise it falls back to `--road-width` / the default and says so (terminal + Live page
+  "Road width"). While the width is unknown, a thin line with similar-width road runs on both
+  sides is treated as a centre line, so the whole road is measured, not one lane.
+- Measured (model units; office mat manual setting 0.065):
+  - Real race starts (frame 0, car placed on the road): 5 office races -> 0.052-0.081, all
+    accepted (before the centre-line rule two locked onto one lane, 0.023).
+  - Class-mat videos from frame 0: 0.152 and 0.214 (prior 0.14). Mid-run starts (hands, turns,
+    off the mat) can be accepted wrongly (e.g. 0.164, 0.374) -> start on a clear straight.
+  - Sim PP, 60 s / 2 laps: class mat 6/8 (fixed 5/8); random tracks 0.14 m 19/20 (20/20);
+    0.08 m road 10/12 (fixed 7/12); 0.24 m road 10/12 (fixed 12/12).
+- Default stays off (mixed results); recommended for unknown mats. Not yet tested on the car.

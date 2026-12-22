@@ -284,3 +284,10 @@ def test_live_session_detector_overrides():
     for bad in ({"no_such": 1.0}, {"road_width_range_m": 1.0}):
         with pytest.raises(ValueError):
             LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, detector_overrides=bad))
+
+
+def test_live_session_auto_width_reports_in_telemetry():
+    s = LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, auto_width=True))
+    assert s.detector.p.auto_width is True
+    est = type("E", (), {"road_width_m": None})()
+    assert s._width_telemetry(est)["road_width_src"] == "measuring"

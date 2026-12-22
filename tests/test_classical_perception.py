@@ -108,3 +108,35 @@ def test_line_in_seed_patch_does_not_widen_the_colour_model():
     for _ in range(10):
         det._update_model(np.vstack([road, line]))
     assert det._cov[0, 0] < 2 * var0
+
+
+@pytest.mark.parametrize("road_w", [0.065, 0.14, 0.22])
+def test_auto_width_learns_any_road_width(road_w):
+    """Unknown road: the width is measured at start, with no prior (pink road, black lines)."""
+    road, ground, line, cl = COLOURS["pink_road_black_lines"]
+    frames = [render(CAM, road_w=road_w, road=road, ground=ground, line=line, center_line=cl, seed=i)
+              for i in range(25)]
+    est, det = run(frames, DetectorParams(work_width=640, auto_width=True, auto_width_frames=20))
+    cal = det.width_calibration
+    assert cal is not None and cal["ok"], cal
+    inner = road_w - 2 * 0.008                 # measured between the edge lines (render edge_w)
+    assert abs(cal["width_m"] - inner) < 0.15 * inner
+    assert det._range == pytest.approx((0.7 * cal["width_m"], 1.5 * cal["width_m"]))
+
+
+def test_auto_width_falls_back_when_inconsistent():
+    det = ClassicalLaneDetector(CAM, DetectorParams(auto_width=True, auto_width_frames=10))
+    for k in range(10):
+        det._calibrate_width(0.05 if k % 2 else 0.20)
+    assert det.width_calibration["ok"] is False
+    assert det._width == DetectorParams().road_width_init_m
+    assert det._range == DetectorParams().road_width_range_m
+
+
+def test_auto_width_restarts_on_reset():
+    det = ClassicalLaneDetector(CAM, DetectorParams(auto_width=True, auto_width_frames=3))
+    for _ in range(3):
+        det._calibrate_width(0.07)
+    assert det.width_calibration["ok"] and det._width == pytest.approx(0.07)
+    det.reset()
+    assert det.width_calibration is None and det._width is None

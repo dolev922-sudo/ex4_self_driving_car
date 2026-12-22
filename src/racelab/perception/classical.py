@@ -60,6 +60,13 @@ class DetectorParams:
     width_tol: float = 0.45             # accept rows whose width is within ±45 % of prior
     # plausible road width (owner measured 0.12-0.16 m, 2026-12-21) with margin; None = unbounded
     road_width_range_m: tuple[float, float] | None = (0.10, 0.20)
+    # auto width (any road): learn the width from the first frames after reset, with no prior,
+    # then track it within (0.7w, 1.5w). Inconsistent measurements -> fall back to the above.
+    auto_width: bool = False
+    auto_width_frames: int = 20         # frames with a good measurement (both edges, >= 5 rows)
+    auto_width_max_frames: int = 90     # give up (fallback) after this many frames
+    auto_width_max_spread: float = 0.25  # (q75 - q25) / median of the per-frame widths
+    auto_width_limits_m: tuple[float, float] = (0.015, 0.40)
     min_points: int = 8
     track_gain: float = 0.6
     min_valid_conf: float = 0.25        # below -> estimate flagged invalid (orange in overlay)
@@ -92,6 +99,12 @@ class ClassicalLaneDetector:
         self._mu: np.ndarray | None = None
         self._cov: np.ndarray | None = None
         self._width = p.road_width_init_m
+        self._range = p.road_width_range_m
+        self._calib: list[float] | None = None
+        self._calib_frames = 0
+        self.width_calibration: dict | None = None   # result, for the UI / telemetry
+        if p.auto_width:
+            self._width, self._range, self._calib = None, None, []
         self._track: np.ndarray | None = None
         self._track_conf = 0.0
 
@@ -342,10 +355,35 @@ class ClassicalLaneDetector:
         if len(widths) >= 5:
             wm = float(np.median(widths))
             self._width = wm if self._width is None else 0.9 * self._width + 0.1 * wm
-            if p.road_width_range_m is not None:
+            if self._range is not None:
                 # known road width: the tracker must not drift onto one lane or a merged area
-                self._width = float(np.clip(self._width, *p.road_width_range_m))
+                self._width = float(np.clip(self._width, *self._range))
+        if self._calib is not None:
+            self._calibrate_width(float(np.median(widths)) if len(widths) >= 5 else None)
         return pts, lefts, rights, wts, both, rows_seen
+
+    def _calibrate_width(self, wm: float | None) -> None:
+        p = self.p
+        self._calib_frames += 1
+        if wm is not None:
+            self._calib.append(wm)
+        n = len(self._calib)
+        if n < p.auto_width_frames and self._calib_frames < p.auto_width_max_frames:
+            return
+        res = {"frames": self._calib_frames, "samples": n, "ok": False}
+        if n >= p.auto_width_frames // 2:
+            q1, med, q3 = (float(v) for v in np.percentile(self._calib, [25, 50, 75]))
+            spread = (q3 - q1) / med
+            res.update(width_m=med, spread=spread)
+            lo, hi = p.auto_width_limits_m
+            res["ok"] = spread <= p.auto_width_max_spread and lo <= med <= hi
+        if res["ok"]:
+            self._width = res["width_m"]
+            self._range = (0.7 * self._width, 1.5 * self._width)
+        else:   # inconsistent (hands, turn, floor): use the configured prior
+            self._width, self._range = p.road_width_init_m, p.road_width_range_m
+        self.width_calibration = res
+        self._calib = None
 
     def _merge_split_road(self, row: np.ndarray, vrow: np.ndarray, li: int, ri: int) -> tuple[int, int]:
         """Bridge thin in-road lines (centre markings) when the merged run has road width.
@@ -356,7 +394,7 @@ class ClassicalLaneDetector:
         Only fully observed runs (both ends inside the view) are compared.
         """
         p = self.p
-        if self._width is None:
+        if self._width is None and not p.auto_width:
             return li, ri
         gmax = int(round(p.split_line_max_m / p.cell_m))
         nx = len(row)
@@ -373,8 +411,24 @@ class ClassicalLaneDetector:
                 j += 1
             return _run_bounds(row, j)[1] if j < nx and row[j] and 0 < j - b - 1 <= gmax else None
 
-        cands = [(li, ri)]
         ln, rn = left_nb(li), right_nb(ri)
+        if self._width is None:
+            # width unknown (auto-width calibration): a thin line with road runs of similar
+            # width on both sides is a centre line -> measure the whole road, not one lane.
+            # Only fully observed runs count (both ends inside the camera view).
+            def seen(a, b):
+                return a > 0 and vrow[a - 1] and b < nx - 1 and vrow[b + 1]
+            w0 = ri - li + 1
+            for nb, merged in ((ln, lambda a: (a, ri)), (rn, lambda b: (li, b))):
+                if nb is None:
+                    continue
+                a, b = merged(nb)
+                w_nb = (li - a) if nb == ln else (b - ri)
+                w_nb -= gmax // 2
+                if seen(a, b) and 0.6 <= w_nb / w0 <= 1.67:
+                    return a, b
+            return li, ri
+        cands = [(li, ri)]
         if ln is not None:
             cands.append((ln, ri))
         if rn is not None:
