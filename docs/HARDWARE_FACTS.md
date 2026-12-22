@@ -168,6 +168,22 @@ Design consequence: steering mapping = monotone piecewise-curve
 `normalized ∈ [-1,1] → raw byte` with separate left/right branches, a dead-band and
 saturation, stored in a versioned calibration profile.
 
+### 5.2 Pink mat, manual laps + photo (2026-12-22) — PROVISIONAL
+
+Owner drove two full laps by keyboard (`recordings/races/20261222_213446_car`, throttle cap 0.5
+with `--throttle-raw-max 170`), plus a top-down photo of the mat with the car for scale.
+- **Steering centre:** at raw 100 the car yaws left (+14 px/frame image shift, both manual runs);
+  at raw 108 ≈ straight (−1.6 px/frame median). → `--steering-center-raw 108`. PROVISIONAL.
+- **Yaw rate at full lock, throttle 0.5:** right ≈ 56 °/s, left ≈ 37 °/s (image shift, equidistant
+  lens f = 611 px). Right is ~1.5x sharper.
+- **Speed:** straight 0.10–0.14 model m/s (≈0.14–0.19 m/s real) at throttle 0.44–0.5 from dash
+  motion; lap 2 took 19.7 s for 2.78 m real.
+- **Throttle at lock:** the car once stalled at full lock with throttle 0.46 (run
+  `20261222_215441_car`); 0.5 moved it (manual laps).
+- **Pink mat (photo, scale = car length 72.3 px = 65.6 mm):** mat ≈ 0.67 × 0.95 m; road 11.2 cm
+  line-centre to line-centre; lap 2.78 m; turns R90, U-right (R ≈ 6–9 cm on the centre line),
+  L76, L80, U-right, R76. The camera model sees this road as 8.1 cm (KI-44).
+
 ## 6. Powertrain / sensors
 
 | Item | Value | Status |

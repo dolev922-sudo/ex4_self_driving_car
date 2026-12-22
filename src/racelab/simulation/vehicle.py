@@ -28,6 +28,7 @@ class VehicleParams:
     steer_rate_max: float = 8.0         # rad/s
     v_max: float = 0.83                 # m/s at throttle 1
     throttle_dead_zone: float = 0.08    # normalized throttle below which the car stands
+    throttle_dead_zone_lock: float | None = None   # the same at full lock (tyre scrub); linear in |steer|
     speed_tau_up: float = 0.25          # s
     speed_tau_down: float = 0.12        # s (drag + motor braking)
     understeer: float = 0.4             # delta_eff = delta / (1 + K v²)
@@ -41,6 +42,32 @@ class VehicleParams:
         "throttle_dead_zone/speed_tau/understeer": "ASSUMPTION",
         "actuator_latency": "ASSUMPTION (to be measured, M1 stand test)",
     })
+
+
+def xk6401_measured(model_scale: float = 0.73) -> VehicleParams:
+    """The real car on the pink mat (2026-12-22), in camera-model units (lengths x model_scale).
+
+    From the owner's manual laps (``recordings/races/20261222_213446_car``), the mat photo
+    (lap 2.78 m real) and the autonomous runs, all with ``--throttle-raw-max 170`` and steering
+    centre raw 108. PROVISIONAL: yaw rates from image shift, speeds from dash motion and lap time.
+    """
+    k = model_scale
+    return VehicleParams(
+        wheelbase=0.0416 * k, length=0.0656 * k, width=0.0316 * k, rear_overhang=0.012 * k,
+        steer_full_left_deg=14.0, steer_full_right_deg=22.0,   # yaw ~35 / ~57 deg/s at lock, throttle 0.5
+        steer_offset_deg=0.0,                                   # centre raw 108: drives straight
+        v_max=1.06,                                             # model m/s at throttle 1 (raw 170), extrapolated
+        throttle_dead_zone=0.40,                                # moves at 0.44 on a straight (live runs)
+        throttle_dead_zone_lock=0.44,                           # stalled at 0.46 at lock once, moves at 0.5
+        understeer=20.0 / (k * k),                              # real K ~20 s^2/m^2 (sharper when slow)
+        actuator_latency=0.03,
+        status={
+            "geometry": "VERIFIED-USER, scaled to model units",
+            "steer_full_*_deg": "PROVISIONAL: fitted to manual-lap yaw rates at throttle 0.5",
+            "v_max/dead zones": "PROVISIONAL: dash-motion speed (0.10-0.14 model m/s at 0.44-0.5), stall at 0.46 at lock",
+            "understeer": "PROVISIONAL: low-speed overhead video R vs racing-speed R",
+            "model_scale": "PROVISIONAL 0.73 (pink road 8.1 cm in the camera model vs 11.2 cm photo)",
+        })
 
 
 @dataclass
@@ -90,7 +117,10 @@ class Vehicle:
         st.delta += rate * dt
         # speed: dead-zone then first-order towards the commanded speed
         thr = max(0.0, min(1.0, cmd.throttle))
-        v_target = 0.0 if thr <= p.throttle_dead_zone else p.v_max * (thr - p.throttle_dead_zone) / (1 - p.throttle_dead_zone)
+        dz = p.throttle_dead_zone
+        if p.throttle_dead_zone_lock is not None:
+            dz += (p.throttle_dead_zone_lock - dz) * min(1.0, abs(cmd.steering))
+        v_target = 0.0 if thr <= dz else p.v_max * (thr - dz) / (1 - p.throttle_dead_zone)
         tau = p.speed_tau_up if v_target > st.v else p.speed_tau_down
         st.v += (v_target - st.v) * min(1.0, dt / tau)
         # kinematic bicycle (delta + = right turn = negative yaw rate)

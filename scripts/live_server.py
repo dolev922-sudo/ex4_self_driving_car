@@ -78,6 +78,9 @@ def main() -> None:
     ap.add_argument("--max-throttle", type=float, default=None)
     ap.add_argument("--throttle-raw-max", type=int, default=None,
                     help="car: raw throttle byte at normalized 1.0 (default profile: 138; >138 untested)")
+    ap.add_argument("--steering-center-raw", type=int, default=None,
+                    help="car: raw steering byte for straight wheels (profile: 100, PROVISIONAL; "
+                         "owner 2026-12-22: steering 0 drifts left)")
     ap.add_argument("--param", action="append", default=[], metavar="NAME=VALUE",
                     help="override a ControllerParams field, e.g. corner_entry_mps=0.06 (repeatable)")
     ap.add_argument("--gain", action="append", default=[], metavar="NAME=VALUE",
@@ -112,7 +115,10 @@ def main() -> None:
             if a.decoder_threads is not None:
                 src_opts["thread_count"] = a.decoder_threads
         plant = CarPlant(slot, backend=a.backend, bind_ip=a.bind_ip, throttle_raw_max=a.throttle_raw_max,
+                         steering_center_raw=a.steering_center_raw,
                          url=a.rtsp_url, source_options=src_opts)
+        print(f"steering raw: left {plant.profile.steering_raw(-1.0)}, centre "
+              f"{plant.profile.steering_center_raw}, right {plant.profile.steering_raw(1.0)}")
         print(f"throttle: normalized 1.0 = raw {plant.profile.throttle(1.0)}, "
               f"max-throttle cap = raw {plant.profile.throttle_raw(a.max_throttle if a.max_throttle is not None else 0.3)}")
         cfg = SessionConfig(max_throttle=a.max_throttle if a.max_throttle is not None else 0.3,

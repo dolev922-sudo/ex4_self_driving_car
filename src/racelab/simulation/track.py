@@ -63,6 +63,9 @@ class Track:
     style: TrackStyle = field(default_factory=TrackStyle)
     name: str = "track"
     ds: float = 0.005
+    # optional top-down photo used as the world texture instead of the procedural mat:
+    # {"path": <abs path>, "x0": m, "y1": m, "res": m/px} (world x of column 0, y of row 0)
+    texture: dict | None = None
 
     def __post_init__(self) -> None:
         c = np.asarray(self.centre, dtype=np.float64)

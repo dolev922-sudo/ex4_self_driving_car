@@ -101,7 +101,9 @@ class TrackSpec:
         return catmull_rom_closed(self.control_points, samples_per_seg)
 
     def to_track(self) -> Track:
-        return Track(self.centreline(), self.width, self.style, self.name)
+        tex = self.source.get("texture") if isinstance(self.source, dict) else None
+        return Track(self.centreline(), self.width, self.style, self.name,
+                     texture=tex if tex and tex.get("path") else None)
 
     @property
     def is_ccw(self) -> bool:
@@ -174,4 +176,10 @@ class TrackSpec:
 
     @classmethod
     def load(cls, path: str | Path) -> "TrackSpec":
-        return cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+        spec = cls.from_dict(json.loads(Path(path).read_text(encoding="utf-8")))
+        tex = spec.source.get("texture")
+        if isinstance(tex, dict) and tex.get("file"):     # photo texture next to the track file
+            f = Path(path).parent / tex["file"]
+            if f.exists():
+                tex["path"] = str(f.resolve())
+        return spec

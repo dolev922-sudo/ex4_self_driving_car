@@ -503,3 +503,29 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   11/16/12, trace + turn_lookahead 0.18: 11/15/11.
 - **Status:** opt-in (`--det-param line_trace=1`, `--param turn_lookahead_m=0.18`); defaults
   unchanged until a real-car run confirms it.
+
+## D-045 — Turn commitment, steering centre 108, pink-mat simulator (2026-12-22)
+- **Why:** real runs on the pink mat: in sharp turns the controller straightened as soon as
+  any road reappeared and cut across (run 7, `20261222_211308_car`, the U-turn); the owner's
+  manual laps (`20261222_213446_car`) held full right lock ~4 s through each U while the camera
+  saw mostly the wall. Driving straight by hand, the car drifted left at steering 0 (raw 100).
+- **What:**
+  - `ControllerParams.commit_enable` (opt-in): once corner mode starts, keep full lock until
+    the car is back on a road (centre ≤ 2 cm and heading ≤ 25° at z 0.02–0.10, confidence
+    ≥ 0.6); timeout `corner_max_s` → stop, latched until re-arm. Only for a side a turn cue
+    (dash chain / line trace) gave in the last `commit_hint_memory_s` = 0.5 s; a side guessed
+    from a fading path does not commit (run 9, `20261222_214414_car`: a 4 s wrong-side lock).
+  - The PP turn lookahead also applies to chain cues and is not blocked when the car is on the
+    inside of the turn (it is when on the outside).
+  - `live_server.py --steering-center-raw N` moves the steering neutral (locks 64/200 stay).
+    108 drives straight (yaw −1.6 px/frame vs +14 at 100 in the manual runs).
+  - Simulator: `tracks/pink_mat.json` traced from the owner's photo (photo used as texture,
+    colours matched to the FPV camera), `VehicleParams` preset `xk6401_measured()`, and
+    `sim_run.py --live-config` (the live pink-mat setup). See HARDWARE_FACTS 5.2 / 3.1.
+- **Evidence:** replay of run 7: lock held through the U until the road was centred (frame
+  204); run 9: no lock at the wrong-side frames; run 8 first turn still commits. Real run 10
+  (`20261222_215441_car`): passed the run-9 spot, then stalled at lock with throttle 0.46.
+  Simulator with `--live-config --keep-going` shows the same failure kinds (departures,
+  shortcuts, long commits).
+- **Status:** opt-in flags; not yet a full real lap. Next: dedicated dash detector, evaluated
+  against the owner's manual lap and in the pink simulator.

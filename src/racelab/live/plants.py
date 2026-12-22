@@ -84,6 +84,18 @@ class SimPlant:
 THROTTLE_RAW_CEILING = 200   # software safety ceiling for --throttle-raw-max (byte range 0-255)
 
 
+def with_steering_center(profile, center_raw: int):
+    """Profile with the steering neutral moved (trim, H-STEER-1); the lock end points stay."""
+    import dataclasses
+    from racelab.calibration.profile import PiecewiseMap
+    pts = profile.steering.points
+    lo, hi = pts[0][1], pts[-1][1]
+    if not min(lo, hi) < int(center_raw) < max(lo, hi):
+        raise ValueError(f"steering centre must lie strictly between {lo} and {hi}")
+    new = tuple((x, int(center_raw)) if x == 0 else (x, y) for x, y in pts)
+    return dataclasses.replace(profile, steering=PiecewiseMap(new))
+
+
 class CarPlant:
     """Real car: threaded video source + heartbeat thread reading ``command_slot``.
 
@@ -97,7 +109,8 @@ class CarPlant:
     def __init__(self, command_slot: LatestValue[ApprovedCommand], source=None, heartbeat=None,
                  backend: str = "pyav", url: str | None = None, bind_ip: str | None = None,
                  target: tuple[str, int] | None = None, period_s: float = 0.05,
-                 throttle_raw_max: int | None = None, source_options: dict | None = None) -> None:
+                 throttle_raw_max: int | None = None, source_options: dict | None = None,
+                 steering_center_raw: int | None = None) -> None:
         import dataclasses
         from racelab.calibration import ActuatorProfile
         from racelab.calibration.profile import PiecewiseMap
@@ -117,6 +130,8 @@ class CarPlant:
                     raise ValueError(f"throttle_raw_max must be in ({stop}, {THROTTLE_RAW_CEILING}]")
                 profile = dataclasses.replace(profile, throttle=PiecewiseMap(
                     ((0.0, stop), (1.0, int(throttle_raw_max)))))
+            if steering_center_raw is not None:
+                profile = with_steering_center(profile, steering_center_raw)
             self.profile = profile
             heartbeat = HeartbeatSender(command_slot, PacketEncoder(profile), target or DEFAULT_CAR_ADDR,
                                         bind_ip=bind_ip)

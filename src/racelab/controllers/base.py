@@ -106,6 +106,21 @@ class ControllerParams:
     # mid-range traced turn (kind "line", D-044): the bend starts beyond the normal lookahead,
     # so look this far along the path (rear axle, m) while such a turn is ahead (0 = off)
     turn_lookahead_m: float = 0.0
+    # turn commitment (D-045): once a corner (full lock) starts, keep turning until the car is
+    # back on a road - centred and aligned - instead of straightening as soon as any road is
+    # seen (real U-turn, 2026-12-22: it straightened early and cut across). Timeout corner_max_s
+    # -> stop (no auto-resume).
+    commit_enable: bool = False
+    commit_min_conf: float = 0.6
+    commit_off_m: float = 0.02           # road centre this close to the car (camera z ~0.06 m)
+    commit_head_deg: float = 25.0        # road heading this close to the car's axis
+    commit_hint_memory_s: float = 0.5    # commit only to a side a turn cue gave this recently;
+                                         # a side guessed from the far end of a fading path does
+                                         # not commit (run 2026-12-22 21:44: wrong side, 4 s lock)
+    turn_lookahead_max_off_m: float = 0.015   # ... not when the path is this far towards the
+                                              # turn side (car on the outside of the bend: the
+                                              # normal lookahead corrects harder; on the inside,
+                                              # e.g. entering a U-turn, the long one turns in)
     wide_entry_frac: float = 0.0         # approach a sharp turn this fraction of the half-width
     wide_entry_min_m: float = 0.10       # ... toward the outside, until the turn is this close
     wide_entry_sides: str = "both"       # "both", "left" or "right" (only for turns that way)
@@ -161,12 +176,35 @@ class PathController:
         self._hint_dir = 0
         self._chain_t = -1e9
         self._chain_dir = 0
+        self._commit_dir = 0
+        self._commit_t0 = -1e9
+        self._gave_up = False
+        self._cue_t = -1e9          # last time a turn cue (hint) set the turn side       # a committed turn timed out: stay stopped until reset
         self._v_s: float | None = None
         self._v_t: float | None = None
         self._reset_impl()
 
     def _reset_impl(self) -> None:
         pass
+
+    def _start_commit(self, t: float) -> None:
+        if (self.p.commit_enable and self._commit_dir == 0 and self._turn_dir != 0
+                and t - self._cue_t <= self.p.commit_hint_memory_s):
+            self._commit_dir = self._turn_dir
+            self._commit_t0 = self._corner_t0 if self._corner_t0 is not None else t
+
+    def _back_on_road(self, x: np.ndarray, z_cam: np.ndarray, confidence: float) -> bool:
+        """The car is over a road again: centred on it and pointing along it."""
+        p = self.p
+        if confidence < p.commit_min_conf or x.size < 3:
+            return False
+        near = (z_cam >= 0.02) & (z_cam <= 0.10)
+        if near.sum() < 3 or np.ptp(z_cam[near]) < 0.03:
+            return False
+        b, a = np.polyfit(z_cam[near], x[near], 1)
+        x06 = a + b * 0.06
+        head = math.degrees(math.atan(b))
+        return abs(x06) <= p.commit_off_m and abs(head) <= p.commit_head_deg
 
     # ------------------------------------------------------------------ model
     def _speed_at(self, t: float) -> float:
@@ -251,7 +289,11 @@ class PathController:
         chain = kind == "chain"
         # a turn seen on the dashes or on the traced mid-range lines (D-044) keeps its side
         memo = kind in ("chain", "line")
-        self._turn_look = p.turn_lookahead_m if kind == "line" else 0.0
+        self._turn_look = 0.0
+        if memo and p.turn_lookahead_m > 0 and x.size >= 3:
+            k = int(np.argmin(np.abs(z_c - 0.06)))
+            if self._hint[0] * float(x[k]) <= p.turn_lookahead_max_off_m:
+                self._turn_look = p.turn_lookahead_m
         trig = p.chain_trigger_m if chain else p.hint_trigger_m
         close = self._hint is not None and self._hint[1] <= trig
         if close:
@@ -265,11 +307,29 @@ class PathController:
         ok = np.isfinite(x) & np.isfinite(z)
         x, z = x[ok], z[ok]
         status = "ok"
+        if self._gave_up or (p.commit_enable and self._commit_dir != 0
+                             and t - self._commit_t0 > p.corner_max_s):
+            self._gave_up = True                          # stop; only a reset (re-arm) resumes
+            self._commit_dir = self._turn_dir = 0
+            out = self._shape(Command(self._last.steering, 0.0), t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, 0.0, "lost")
+        if p.commit_enable and self._commit_dir != 0:
+            if self._back_on_road(x, z - m.camera_ahead_m, confidence):
+                self._commit_dir = 0                      # back on the road: track it again
+                close = False
+                self._hint_dir = 0
+            else:
+                cmd = Command(float(self._commit_dir), m.throttle_for(p.corner_speed_mps))
+                out = self._shape(cmd, t)
+                self._record(t, out)
+                return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "commit")
         if confidence >= p.min_confidence and x.size >= 3 and not close:
             self._good = (t_cap, x, z)
             d = self._far_turn(x, z)
             if self._hint is not None:
                 d = self._hint[0]
+                self._cue_t = t
                 if memo:
                     self._chain_t, self._chain_dir = t, d
             if d != 0:
@@ -288,6 +348,7 @@ class PathController:
             self._turn_dir, self._turn_t = self._hint_dir, t
             if self._corner_t0 is None:
                 self._corner_t0 = t
+            self._start_commit(t)
             cmd = Command(float(self._turn_dir), m.throttle_for(p.corner_speed_mps))
             out = self._shape(cmd, t)
             self._record(t, out)
@@ -296,6 +357,7 @@ class PathController:
             if self._corner_t0 is None:
                 self._corner_t0 = t
             if t - self._corner_t0 <= p.corner_max_s:
+                self._start_commit(t)
                 cmd = Command(float(self._turn_dir), m.throttle_for(p.corner_speed_mps))
                 out = self._shape(cmd, t)
                 self._record(t, out)

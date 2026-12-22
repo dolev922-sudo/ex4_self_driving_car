@@ -237,3 +237,16 @@ See `PROJECT_STATUS.md §Questions`.
   `--param wide_entry_frac=0.5 --param wide_entry_sides=left` (untested on the car).
 - Owner check: mechanical steering trim / servo horn position (hypothesis H-STEER-1).
 
+
+## KI-44 · 2026-12-22 · Open — Camera model reads ~0.73 of real distances
+- Pink mat road: 11.2 cm line-to-line in the photo (scale from the car length), 8.1 cm in the
+  camera model. The class-mat calibration (D-0xx, road 0.14 m) set the effective camera height.
+- All live parameters are tuned in these model units, so the pink simulator runs in model units
+  too (`make_pink_mat_track.py --model-scale 0.73`). The controller's nominal wheelbase (real
+  0.0416 m) is therefore ~1.37x too long relative to the perceived geometry.
+- Fix later (one change, then re-tune): camera effective height x1.37.
+
+## KI-45 · 2026-12-22 · Open — Live page video slows perception
+- With the browser Live page open, perception took 33–41 ms p50 (p95 136–209 ms, loop 18 Hz);
+  closed: 15–20 ms p50 (32 Hz). The MJPEG overlay encoding competes with the detector
+  (same process). For autonomous runs keep the page closed or lower its frame rate.

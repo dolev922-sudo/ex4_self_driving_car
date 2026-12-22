@@ -277,3 +277,57 @@ def test_wide_entry_moves_path_to_outside_of_turn():
     x = np.zeros_like(z)
     out = c.step(x, z, 0.9, 0.0, turn_hint=(-1, 0.20, "chain"), road_width=0.07)
     assert out.command.steering > 0.0             # left turn ahead -> keep right first
+
+
+@pytest.mark.parametrize("name", NAMES)
+@pytest.mark.parametrize("side", [-1, 1])
+def test_turn_commitment_holds_until_back_on_road(name, side):
+    # D-045: after a corner starts, a road seen off-centre / at an angle (the car has not come
+    # round yet) must not end the turn; a centred, aligned road does
+    c = make_controller(name, params(commit_enable=True))
+    c.step(side * 6.0 * Z_SHORT ** 2, Z_SHORT, 0.9, 0.0, turn_hint=(side, 0.3, "line"))
+    t = 0.0
+    for _ in range(6):                           # road lost in the turn -> corner, commit
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+    assert out.status in ("corner", "commit") and out.command.steering == pytest.approx(side, abs=1e-6)
+    for _ in range(6):                           # some road, still at 40 deg to the car
+        t += 0.05
+        out = c.step(side * (0.03 + math.tan(math.radians(40)) * Z), Z, 0.9, t)
+        assert out.status == "commit" and out.command.steering == pytest.approx(side, abs=1e-6)
+    t += 0.05
+    out = c.step(np.zeros(Z.size), Z, 0.9, t)    # centred and aligned: normal tracking
+    assert out.status == "ok"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_turn_commitment_times_out_to_stop(name):
+    c = make_controller(name, params(commit_enable=True))
+    c.step(6.0 * Z_SHORT ** 2, Z_SHORT, 0.9, 0.0, turn_hint=(1, 0.3, "line"))
+    t, out = 0.0, None
+    while t < c.p.corner_max_s + 0.5:
+        t += 0.05
+        out = c.step(0.03 + math.tan(math.radians(40)) * Z if t > 0.3 else np.array([]),
+                     Z if t > 0.3 else np.array([]), 0.9 if t > 0.3 else 0.0, t)
+    assert out.status == "lost" and out.command.throttle == 0.0
+    for _ in range(5):                           # a road in view does not restart it
+        t += 0.05
+        out = c.step(np.zeros(Z.size), Z, 0.9, t)
+        assert out.status == "lost" and out.command.throttle == 0.0
+    c.reset()                                    # re-arm resets the controller
+    assert c.step(np.zeros(Z.size), Z, 0.9, t + 0.05).status == "ok"
+
+
+@pytest.mark.parametrize("name", NAMES)
+def test_no_commitment_without_a_recent_turn_cue(name):
+    # a side guessed only from the far end of a fading path does not lock the wheels
+    c = make_controller(name, params(commit_enable=True))
+    c.step(6.0 * Z_SHORT ** 2, Z_SHORT, 0.9, 0.0)
+    t = 0.0
+    for _ in range(6):
+        t += 0.05
+        out = c.step(np.array([]), np.array([]), 0.0, t)
+    assert out.status == "corner"
+    t += 0.05
+    out = c.step(0.03 + math.tan(math.radians(40)) * Z, Z, 0.9, t)
+    assert out.status == "ok"                    # any confident road ends the corner, as before
