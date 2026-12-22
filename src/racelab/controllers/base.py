@@ -487,9 +487,19 @@ class PathController:
         return self._v_s
 
     def _record(self, t: float, cmd: Command) -> None:
+        """Provisional entry (the request). ``note_applied`` replaces it with what was sent."""
         self._hist.append((t, cmd))
         while self._hist and self._hist[0][0] < t - self.p.history_s:
             self._hist.popleft()
+
+    def note_applied(self, t: float, cmd: Command) -> None:
+        """The command the safety supervisor approved and the car / simulator will execute
+        (throttle cap, stops, manual driving). Ego-motion prediction must use this, never the
+        request (R1-P3, finding B). Replaces the request recorded at the same time ``t``."""
+        if self._hist and abs(self._hist[-1][0] - t) < 1e-9:
+            self._hist[-1] = (t, cmd)
+        elif not self._hist or t > self._hist[-1][0]:
+            self._record(t, cmd)
 
     def _far_turn(self, x: np.ndarray, z: np.ndarray) -> int:
         """-1/+1 if the visible path is short (< ``corner_entry_vis_m``) and its far end heads

@@ -110,6 +110,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                                  "dash": est.debug.get("dash_track")})
             ac = sup.process(out.command, frame_age_s=env.t - obs.t_receive)
             cmd = ac.command
+            if hasattr(controller, "note_applied"):   # history = executed commands (R1-P3)
+                controller.note_applied(env.t, cmd)
             if video_path:
                 writer = _write_frame(writer, video_path, env, obs, est, cmd, trail, controller.name)
         elif obs is None:

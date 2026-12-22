@@ -590,3 +590,12 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - **Evidence:** tests check that the controller model equals the simulated car for every command and
   speed, and that the live session and the sim plant build identical models. Pink sim, profile
   pink_v1, 6 seeds: 0 valid laps (one lap 31.6 s with 6 departures) - baseline before P3-P6.
+
+## D-050 — Controller history = transmitted commands (recovery R1, P3, 2026-12-22)
+- **Why:** finding B. The ego-motion history stored the controller's request (e.g. throttle 0.546)
+  although the supervisor capped it to 0.5, and manual / stop commands never entered it.
+- **What:** `PathController.note_applied(t, cmd)`; the live session and the simulator runner call it
+  with the supervisor's approved command every loop. It replaces the request recorded at the same t,
+  appends later ones, never rewrites the past. History stays bounded (deque 512 + history_s).
+- **Evidence:** `tests/test_recovery_regressions.py` (cap, stop/manual, prediction). Pink sim with
+  pink_v1: 0/6 valid laps, unchanged as expected (turn logic is P5-P6).

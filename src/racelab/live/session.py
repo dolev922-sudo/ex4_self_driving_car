@@ -254,6 +254,9 @@ class LiveSession:
             frame_age = None if obs is None else t - obs.t_receive
             ac = self.supervisor.process(request, frame_age_s=frame_age)
             cmd = ac.command
+            na = getattr(ctrl, "note_applied", None)
+            if na is not None:             # history = transmitted commands (R1-P3)
+                na(t, cmd)
             self._update_recorder(mode, info)
             if obs is not None and est is not None:
                 self._publish(obs, est, cmd, mode, info, perc_ms, ctrl_ms, frame_age)
