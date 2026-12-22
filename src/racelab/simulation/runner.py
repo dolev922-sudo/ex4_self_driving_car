@@ -91,7 +91,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
             age = env.t - obs.t_receive + lat_assumed
             out = controller.step(est.center_xz[:, 0], est.center_xz[:, 1],
                                   est.confidence if est.valid else 0.0, env.t, frame_age_s=age,
-                                  turn_hint=getattr(est, "turn_hint", None))
+                                  turn_hint=getattr(est, "turn_hint", None),
+                                  road_width=getattr(est, "road_width_m", None))
             t_ctrl.append(time.perf_counter() - t1)
             t_perc.append(t1 - t0)
             if (time.perf_counter() - t0) * 1000 > deadline_ms:

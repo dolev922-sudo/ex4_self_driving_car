@@ -400,3 +400,29 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   right 0.5-0.9 -3.2, full right -3.6 (-4.6 five frames later): the steering responds; it
   was not commanded in time. ~37 deg/s yaw at full lock and crawl speed.
 - Not yet tested on the car.
+
+## D-041 · 2026-12-22 · Accepted (owner: "follow the dashed line; take turns efficiently") — Dashed centre line tracking; racing line opt-in
+- Pink race `20261222_165335_car`: the car did not follow the dashed centre line. The
+  detector fills the dashes as road (`_fill_enclosed`) and uses the midpoint of the solid
+  edge lines; the low camera sees only one edge line near the car and far edge lines look
+  thin, so the centre estimate drifts.
+- Detector (`dash_weight` 3.0, on by default): dashes are found in the **camera image**
+  (they vanish in the bird's-eye grid at range): dark blobs (L < road L - max(25, 4 sd))
+  surrounded >= 70 % by road colour, projected to the ground, <= `dash_max_len_m` 0.08 m,
+  elongated (aspect >= 2) along the road direction (<= 35 deg), within 0.3 widths of the
+  edge-based centre, >= 2 per frame for 3 consecutive frames. Their median offset from the
+  edge-based centre (clipped to 0.2 widths, smoothed, kept 15 frames) shifts the centre
+  points onto the dashed line, and the dash points join the fit.
+- Measured: dashes used in 28 % / 26 % of frames on the two pink races; overlay shows the
+  centre on the dashed line where the edge centre was off. Detect time +4 ms (19 -> 23 ms
+  median at 640x360). Sim (solid/dashed sim lines rarely qualify): class mat 18/20, random
+  16/16, narrow 12/12 (same as D-040); held-out PP 96 %, PID 86 %, MPC 80 % (was 98/86/82;
+  within run-to-run variation seen before). Without the aspect/direction/3-frame rules one
+  class-mat seed left the road (false dashes from red-white kerbs).
+- Racing line (`racing_frac`, controller): smoothest path inside +-frac * half-width of the
+  centre (projected Jacobi on 16 points; starts at the car, ends on the centre), skipped in
+  sharp curves (> 4 1/m), during a turn cue or corner mode. Sim PP, 12 class-mat + 12 random:
+  off 11/12 (best lap 23.21 s) + 12/12 (10.12 s); 0.3 -> 6/12 (23.51 s) + 12/12 (10.16 s);
+  0.6 -> 3/12 + 11/12 (10.33 s). Pure pursuit already cuts corners and the narrow camera view
+  hides the exit, so moving to the inside leaves the road; no lap-time gain. Default **off**.
+- Not yet tested on the car.

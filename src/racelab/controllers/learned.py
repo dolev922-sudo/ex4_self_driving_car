@@ -91,9 +91,9 @@ class LearnedController(PathController):
         self._scale = 1.0
         self._conf = 1.0
 
-    def step(self, x_cam, z_cam, confidence, t, frame_age_s=None, turn_hint=None):
+    def step(self, x_cam, z_cam, confidence, t, frame_age_s=None, turn_hint=None, road_width=None):
         self._conf = float(confidence)
-        return super().step(x_cam, z_cam, confidence, t, frame_age_s, turn_hint)
+        return super().step(x_cam, z_cam, confidence, t, frame_age_s, turn_hint, road_width)
 
     def _steer(self, x, z, v, t):
         obs = features(x, z, v, self.p.model.v_max_mps, self._last.steering, self._conf)

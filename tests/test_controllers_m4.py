@@ -231,3 +231,21 @@ def test_far_turn_hint_is_ignored_and_forced_corner_is_opt_in():
     # the opening passed below the view: keep turning for hint_hold_s, then follow the path
     assert c.step(np.zeros(zc.size), zc, 0.9, 0.3).status == "corner"
     assert c.step(np.zeros(zc.size), zc, 0.9, 1.5).status == "ok"
+
+
+def test_racing_line_stays_in_corridor_and_is_smoother():
+    from racelab.controllers.base import racing_line
+    z = np.linspace(0.05, 0.40, 40)
+    xc = np.where(z < 0.2, 0.0, ((z - 0.2) / 0.2) ** 2 * 0.15)      # straight, then a right turn
+    half = 0.03
+    y = racing_line(xc, z, half)
+    assert np.all(np.abs(y - xc) <= half + 1e-9)
+    assert abs(y[-1] - xc[-1]) < 1e-6                                 # ends on the centre line
+    assert y[10] > 0.005                                              # moves early toward the turn
+    assert np.abs(np.diff(y, 2)).sum() < np.abs(np.diff(xc, 2)).sum()
+    assert np.allclose(racing_line(xc, z, 0.0), xc, atol=1e-6)        # no corridor -> centre
+
+
+def test_racing_line_off_by_default():
+    from racelab.controllers.base import ControllerParams
+    assert ControllerParams().racing_frac == 0.0

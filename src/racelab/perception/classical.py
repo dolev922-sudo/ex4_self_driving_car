@@ -66,6 +66,23 @@ class DetectorParams:
     # sharp-turn cue: a row whose road run reaches >= open_k * width beyond the expected edge on
     # one side (while the other side stays within open_other_k * width) "opens" to that side
     open_k: float = 1.5
+    # dashed centre line (D-041): dark blobs enclosed by road near the road centre are dashes;
+    # their cells join the centre points with this weight (0 = off). Only dashes within
+    # dash_centre_tol * width of the road-centre estimate count, so a lane divider at the edge
+    # of the tracked road is not mistaken for the centre.
+    dash_weight: float = 3.0
+    dash_min_cells: int = 3
+    dash_min_px: int = 6                # image pixels (work resolution)
+    dash_max_px: int = 4000
+    dash_dark_min: float = 25.0         # Lab L below the road colour
+    dash_max_len_m: float = 0.08
+    dash_centre_tol: float = 0.3
+    dash_min_count: int = 2
+    dash_memory_frames: int = 15        # keep the dashed-line offset this many frames
+    dash_confirm_frames: int = 3        # consecutive frames with dashes before they are used
+    dash_max_offset: float = 0.2        # |dashed line - edge centre| <= this * width
+    dash_min_aspect: float = 2.0        # a dash is elongated ...
+    dash_max_angle_deg: float = 35.0    # ... along the road direction
     open_other_k: float = 0.35
     open_min_rows: int = 4
     auto_width_frames: int = 20         # frames with a good measurement (both edges, >= 5 rows)
@@ -107,6 +124,10 @@ class ClassicalLaneDetector:
         self._mu: np.ndarray | None = None
         self._cov: np.ndarray | None = None
         self._turn_hint: tuple[int, float] | None = None
+        self._dash_off: float | None = None
+        self._dash_t = 0
+        self._dash_hits = 0
+        self._dashes_used: list = []
         self._width = p.road_width_init_m
         self._range = p.road_width_range_m
         self._calib: list[float] | None = None
@@ -215,8 +236,10 @@ class ClassicalLaneDetector:
             dark = ((mask == 0) & valid).astype(np.uint8)
             dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((kb | 1, 1), np.uint8))
             mask = (mask & (1 - dark)).astype(np.uint8)
+        holes = mask.copy()
         mask = _fill_enclosed(mask, valid)
         mask &= valid.astype(np.uint8)
+        dashes = self._find_dashes_image(small_raw) if (p.dash_weight > 0 and self._mu is not None) else []
         if p.seed_component:
             mask = _seed_component(mask, zi0, zi1, xi0, xi1)
         seed_frac = float(mask[zi0:zi1, xi0:xi1][seed_valid].mean()) if seed_valid.any() else 0.0
@@ -229,6 +252,47 @@ class ClassicalLaneDetector:
 
         fitted = None
         z_far = None
+        n_dash = 0
+        if dashes and len(pts) >= 3:
+            # keep the dashes that lie near the road centre found from the edges
+            pa = np.asarray(pts)
+            ref = np.polyfit(pa[:, 1], pa[:, 0], 1 if len(pts) < 6 else 2, w=np.asarray(wts))
+            tol = p.dash_centre_tol * (self._width or 0.1)
+            dref = np.polyder(ref)
+            near = [d for d in dashes if abs(d[0] - np.polyval(ref, d[1])) < tol
+                    and _along_road(d[2], float(np.polyval(dref, d[1])), p.dash_min_aspect,
+                                    p.dash_max_angle_deg)]
+            self._dashes_used = near if len(near) >= p.dash_min_count else []
+            if len(near) >= p.dash_min_count:
+                n_dash = len(near)
+                # the dashed line need not be midway between the edge lines: measure its offset
+                # from the edge-based centre and move the centre points onto it (remembered
+                # for frames that miss the dashes)
+                off = float(np.median([cx - np.polyval(ref, cz) for cx, cz, _ in near]))
+                off = float(np.clip(off, -p.dash_max_offset * (self._width or 0.1),
+                                    p.dash_max_offset * (self._width or 0.1)))
+                self._dash_hits += 1
+                if self._dash_hits >= p.dash_confirm_frames:
+                    self._dash_off = off if self._dash_off is None else 0.6 * self._dash_off + 0.4 * off
+                    self._dash_t = 0
+                else:
+                    n_dash = 0
+            else:
+                self._dash_hits = 0
+        else:
+            self._dash_hits = 0
+        if self._dash_off is not None:
+            if n_dash == 0:
+                self._dash_t += 1
+                if self._dash_t > p.dash_memory_frames:
+                    self._dash_off = None
+            if self._dash_off is not None:
+                pts = [(x_ + self._dash_off, z_) for x_, z_ in pts]
+                if n_dash:
+                    for cx, cz, cells in self._dashes_used:
+                        for x_, z_ in cells:
+                            pts.append((x_, z_))
+                            wts.append(p.dash_weight / max(1, len(cells)) * 4)
         if len(pts) >= p.min_points:
             res = robust_quadratic_fit(np.asarray(pts), np.asarray(wts), p.ridge_quadratic,
                                        p.outlier_m)
@@ -258,7 +322,7 @@ class ClassicalLaneDetector:
             center_xz=cxz, center_px=c_px, left_px=to_px(lefts), right_px=to_px(rights),
             road_width_m=self._width, seed_ok=seed_ok,
             debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts),
-                   "both_rows": both, "rows_seen": rows_seen},
+                   "both_rows": both, "rows_seen": rows_seen, "dashes": n_dash},
             turn_hint=self._turn_hint)
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)
@@ -386,6 +450,73 @@ class ClassicalLaneDetector:
                 self._turn_hint = (side, float(min(zz)))
         return pts, lefts, rights, wts, both, rows_seen
 
+    def _find_dashes_image(self, small_bgr: np.ndarray) -> list:
+        """Dark blobs surrounded by road colour in the camera image (far dashes survive here,
+        unlike in the bird's-eye grid), projected to the ground: (x, z, [(x, z) points])."""
+        p = self.p
+        H, W = small_bgr.shape[:2]
+        v0 = int(np.ceil(self.cam.horizon_row(H, W))) + 2
+        if v0 >= H - 2:
+            return []
+        lab = cv2.cvtColor(small_bgr[v0:], cv2.COLOR_BGR2LAB)
+        L = lab[..., 0]
+        sd = float(np.sqrt(self._cov[0, 0]))
+        thr = self._mu[0] - max(p.dash_dark_min, 4.0 * sd)
+        dark = (L < thr).astype(np.uint8)
+        n, lab_i, stats, _ = cv2.connectedComponentsWithStats(dark, connectivity=8)
+        if n <= 1:
+            return []
+        icov = np.linalg.inv(self._cov)
+        hh = L.shape[0]
+        out = []
+        for i in range(1, n):
+            x, y, w, h, a = stats[i]
+            if (a < p.dash_min_px or a > p.dash_max_px or x == 0 or y == 0 or x + w >= W
+                    or y + h >= hh):
+                continue
+            sl = (slice(max(0, y - 2), y + h + 2), slice(max(0, x - 2), x + w + 2))
+            blob = lab_i[sl] == i
+            ring = cv2.dilate(blob.astype(np.uint8), np.ones((5, 5), np.uint8)).astype(bool) & ~blob
+            rp = lab[sl][ring].astype(np.float32) - self._mu
+            if rp.size == 0 or (np.einsum("ij,jk,ik->i", rp, icov, rp) < p.maha_threshold).mean() < 0.7:
+                continue          # not surrounded by road: an edge line meeting the floor, etc.
+            yy, xx = np.nonzero(blob)
+            gx, gz = self.cam.image_to_ground(xx + sl[1].start + 0.5, yy + sl[0].start + v0 + 0.5, W, H)
+            ok = np.isfinite(gx) & np.isfinite(gz) & (gz > 0)
+            if ok.sum() < 3:
+                continue
+            gx, gz = gx[ok], gz[ok]
+            if max(np.ptp(gx), np.ptp(gz)) > p.dash_max_len_m or gz.mean() > p.z_max_m:
+                continue          # too long for a dash (a solid line) or beyond the grid
+            step = max(1, len(gx) // 12)
+            out.append((float(gx.mean()), float(gz.mean()), list(zip(gx[::step], gz[::step]))))
+        return out
+
+    def _find_dashes(self, holes: np.ndarray, road: np.ndarray, valid: np.ndarray) -> list:
+        """Dark blobs enclosed by road (before hole filling): (x, z, [(x, z) cells])."""
+        p = self.p
+        dark = ((holes == 0) & valid).astype(np.uint8)
+        n, lab, stats, cent = cv2.connectedComponentsWithStats(dark, connectivity=8)
+        if n <= 1:
+            return []
+        nz, nx = dark.shape
+        max_len = p.dash_max_len_m / p.cell_m
+        ring = cv2.dilate(dark, np.ones((3, 3), np.uint8))
+        out = []
+        for i in range(1, n):
+            x, y, w, h, a = stats[i]
+            if a < p.dash_min_cells or max(w, h) > max_len or x == 0 or y == 0 or x + w >= nx or y + h >= nz:
+                continue
+            sl = (slice(max(0, y - 1), y + h + 1), slice(max(0, x - 1), x + w + 1))
+            blob = lab[sl] == i
+            edge = (ring[sl] > 0) & ~blob
+            if edge.sum() == 0 or road[sl][edge].mean() < 0.8 or not valid[sl][edge].all():
+                continue          # not surrounded by road (an edge line, the floor, a corner)
+            zz, xx = np.nonzero(blob)
+            cells = list(zip(self.xs[xx + sl[1].start], self.zs[zz + sl[0].start]))
+            out.append((float(self.xs[int(round(cent[i][0]))]), float(self.zs[int(round(cent[i][1]))]), cells))
+        return out
+
     def _calibrate_width(self, wm: float | None) -> None:
         p = self.p
         self._calib_frames += 1
@@ -483,6 +614,21 @@ class ClassicalLaneDetector:
         self._track = (1 - g) * self._track + g * fitted
         self._track_conf = 0.7 * self._track_conf + 0.3 * conf
         return self._track
+
+
+def _along_road(cells, slope: float, min_aspect: float, max_angle_deg: float) -> bool:
+    """Ground points of a blob: elongated (aspect >= min_aspect) and its long axis within
+    max_angle_deg of the road direction dx/dz = slope."""
+    a = np.asarray(cells, float)
+    if len(a) < 3:
+        return False
+    a = a - a.mean(axis=0)
+    w, v = np.linalg.eigh(np.cov(a.T) + 1e-12 * np.eye(2))
+    if w[1] < min_aspect ** 2 * max(w[0], 1e-12):
+        return False
+    ax = v[:, 1]                                   # (dx, dz) of the long axis
+    road = np.array([slope, 1.0]) / np.hypot(slope, 1.0)
+    return abs(float(ax @ road)) >= np.cos(np.radians(max_angle_deg))
 
 
 def _run_bounds(row: np.ndarray, i: int) -> tuple[int, int]:

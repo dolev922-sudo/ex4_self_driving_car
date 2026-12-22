@@ -222,3 +222,11 @@ See `PROJECT_STATUS.md §Questions`.
   class-mat robustness (see D-038). The owner declined the manual lap; validation is on the
   recorded races + class videos + sim. Still open: a boundary model that treats solid lines as
   walls without cutting roads that have a solid centre line.
+
+## KI-42 · 2026-12-22 · Open — No racing line: the car drives the centre line
+- Owner wants out-in-out lines (wide entry, inside apex). A corridor min-curvature line is
+  implemented (`--param racing_frac=0.3`) but lost 5/12 class-mat sim runs with no lap-time
+  gain (D-041): the camera sees too little of the turn exit to plan a line through it.
+- Possible next steps: speed planning on the visible curvature is the main lap-time lever;
+  a racing line would need a longer view (higher/tilted camera) or a track memory from lap 1.
+

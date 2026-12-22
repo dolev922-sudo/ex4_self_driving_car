@@ -100,6 +100,13 @@ class ControllerParams:
     hint_trigger_m: float = 0.0          # >0: forced corner mode when the opening is this close (sim class mat: worse, D-040)
     hint_hold_s: float = 0.6             # keep turning this long after the opening left the view
     hint_cut_path: bool = False          # drop path points beyond the opening (sim: worse, D-040)
+    # racing line (D-041): follow the smoothest path inside a corridor of +-racing_frac * half
+    # the road width around the centre line (0 = off). Sharp turns: wide in, inside apex, wide
+    # out; gentle turns: small deviation. The car starts the line from where it is.
+    racing_frac: float = 0.0
+    racing_points: int = 16
+    racing_max_kappa: float = 4.0        # tighter visible curve (1/m) or a turn cue -> centre line
+    racing_iters: int = 200
 
 
 @dataclass(frozen=True)
@@ -140,6 +147,7 @@ class PathController:
         self._corner_t0: float | None = None
         self._turn_t = -1e9
         self._hint: tuple[int, float] | None = None
+        self._road_w: float | None = None
         self._hint_close_t = -1e9
         self._hint_dir = 0
         self._v_s: float | None = None
@@ -212,7 +220,8 @@ class PathController:
 
     # ------------------------------------------------------------------ main
     def step(self, x_cam: np.ndarray, z_cam: np.ndarray, confidence: float, t: float,
-             frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None) -> ControlOutput:
+             frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None,
+             road_width: float | None = None) -> ControlOutput:
         p, m = self.p, self.p.model
         age = p.video_latency_s if frame_age_s is None else frame_age_s
         t_cap = t - age
@@ -220,6 +229,8 @@ class PathController:
         z_c = np.asarray(z_cam, float)
         hint = turn_hint if (p.hint_enable and p.corner_enable and confidence >= p.min_confidence) else None
         self._hint = hint if hint is not None and hint[1] <= p.hint_slow_m else None
+        if road_width:
+            self._road_w = float(road_width)
         if self._hint is not None and p.hint_cut_path:
             # the road opens to one side at z_open: the path beyond is not the road -> cut it
             cut = z_c <= self._hint[1]
@@ -285,6 +296,11 @@ class PathController:
             self._record(t, out)
             return ControlOutput(out, None, None, 0.0, 0.0, "lost")
         x, z = x[ahead], z[ahead]
+        if (p.racing_frac > 0 and self._road_w and x.size >= 4 and self._hint is None
+                and self._turn_dir == 0
+                and float(np.abs(_poly_curvature(x, z)).max()) < p.racing_max_kappa):
+            # pure pursuit already cuts corners: in hairpins the inside line would leave the road
+            x = racing_line(x, z, p.racing_frac * self._road_w / 2, p.racing_points, p.racing_iters)
         v_now = self._v_at_time(t + p.actuator_latency_s)
         delta, kappa, target = self._steer(x, z, v_now, t)
         v_ref = self._smooth_speed(self._plan_speed(x, z, confidence if status == "ok" else 0.0, status), t)
@@ -363,6 +379,29 @@ class PathController:
     def _steer(self, x: np.ndarray, z: np.ndarray, v: float, t: float):
         """Return (delta rad + right, requested curvature, target point or None)."""
         raise NotImplementedError
+
+
+def racing_line(x: np.ndarray, z: np.ndarray, half: float, n: int = 16, iters: int = 200) -> np.ndarray:
+    """Smoothest path (least squared second differences) with |x_rl - x| <= half, starting at
+    the car (x = 0 at z = 0) and ending on the centre line at the far end. Returns x_rl at z.
+
+    Min-curvature within a corridor gives the classic out-in-out line through sharp turns and
+    a small deviation in gentle ones. Projected Jacobi iterations on n resampled points."""
+    order = np.argsort(z)
+    zs, xs = z[order], x[order]
+    zq = np.linspace(zs[0], zs[-1], n)
+    xc = np.interp(zq, zs, xs)
+    zz = np.concatenate([[0.0], zq])
+    lo = np.concatenate([[0.0], xc - half])
+    hi = np.concatenate([[0.0], xc + half])
+    y = np.concatenate([[0.0], xc])
+    gl, gr = zz[1:-1] - zz[:-2], zz[2:] - zz[1:-1]
+    for _ in range(iters):
+        # point i on the straight line between its neighbours (uneven spacing), then clamp
+        mid = (y[:-2] * gr + y[2:] * gl) / (gl + gr)
+        y[1:-1] = np.clip(0.5 * y[1:-1] + 0.5 * mid, lo[1:-1], hi[1:-1])
+        y[-1] = xc[-1]
+    return np.clip(np.interp(z, zz, y), x - half, x + half)
 
 
 def point_at_distance(x: np.ndarray, z: np.ndarray, L: float) -> tuple[float, float] | None:
