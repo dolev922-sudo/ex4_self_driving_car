@@ -52,6 +52,7 @@ class DetectorParams:
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
     dash_bridge_m: float = 0.0          # join dashed lines along the travel direction (0 = off)
+    seed_component_auto_frames: int = 0    # >0: dashed centre line seen this often -> seed_component (sim: worse, D-043)
     seed_component: bool = False        # keep only road cells connected to the patch in front of
                                         # the car: solid lines / kerbs act as walls (KI-41)
     search_m: float = 0.026              # re-acquire window around the previous centre
@@ -138,6 +139,7 @@ class ClassicalLaneDetector:
         self._dash_off: float | None = None
         self._dash_t = 0
         self._dash_hits = 0
+        self._dash_frames = 0
         self._dashes_used: list = []
         self._width = p.road_width_init_m
         self._range = p.road_width_range_m
@@ -251,7 +253,11 @@ class ClassicalLaneDetector:
         mask = _fill_enclosed(mask, valid)
         mask &= valid.astype(np.uint8)
         dashes = self._find_dashes_image(small_raw) if (p.dash_weight > 0 and self._mu is not None) else []
-        if p.seed_component:
+        if p.seed_component or (p.seed_component_auto_frames > 0
+                                and self._dash_frames >= p.seed_component_auto_frames):
+            # only road reachable from the car without crossing a line (D-043): on a mat with
+            # a dashed centre line the whole road is one region, and a pink margin or another
+            # part of the track beyond an edge line is not
             mask = _seed_component(mask, zi0, zi1, xi0, xi1)
         seed_frac = float(mask[zi0:zi1, xi0:xi1][seed_valid].mean()) if seed_valid.any() else 0.0
 
@@ -283,6 +289,7 @@ class ClassicalLaneDetector:
                 off = float(np.clip(off, -p.dash_max_offset * (self._width or 0.1),
                                     p.dash_max_offset * (self._width or 0.1)))
                 self._dash_hits += 1
+                self._dash_frames += 1
                 if self._dash_hits >= p.dash_confirm_frames:
                     self._dash_off = off if self._dash_off is None else 0.6 * self._dash_off + 0.4 * off
                     self._dash_t = 0

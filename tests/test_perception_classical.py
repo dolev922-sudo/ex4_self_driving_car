@@ -43,3 +43,20 @@ def test_dash_chain_straight_gives_no_turn():
     ds = [_dash(0.0, z, 0) for z in (0.06, 0.10, 0.14, 0.18)]
     chain = det._dash_chain(ds, [ds[0]])
     assert len(chain) == 4 and _chain_turn(chain, 60.0) is None
+
+
+def test_seed_component_turns_on_after_dashes_seen(monkeypatch):
+    import numpy as np
+    from racelab.perception import classical as C
+    from racelab.perception.camera import CameraModel
+    det = C.ClassicalLaneDetector(CameraModel.load("configs/camera/xk6401_provisional.json"),
+                                  C.DetectorParams(seed_component_auto_frames=10))
+    calls = []
+    orig = C._seed_component
+    monkeypatch.setattr(C, "_seed_component", lambda *a: calls.append(1) or orig(*a))
+    img = np.full((360, 640, 3), (180, 120, 230), np.uint8)
+    det.detect(img)
+    assert not calls                                  # no dashed line seen yet: off
+    det._dash_frames = det.p.seed_component_auto_frames
+    det.detect(img)
+    assert calls                                      # dashed mat: only road reachable from the car

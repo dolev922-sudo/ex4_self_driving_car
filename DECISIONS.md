@@ -463,3 +463,19 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
 - Final defaults: sim class mat 11/12, random 16/16, narrow 12/12 (= no chain); held-out
   PP 96 %, PID 86 %, MPC 78 % (before D-042: 96 / 86 / 80).
 
+
+## D-043 · 2026-12-22 · Accepted (owner: "it jumped to lines on the horizon with no legal way there") — Only road reachable from the car, once a dashed centre line is seen
+- Race `20261222_195854_car`: corner mode (full right) turned the car past the end of a sharp
+  right turn; at frame 52 it saw a pink strip beyond the edge line (margin / another part of
+  the track), accepted it (confidence 0.95-1.0) and drove along it to the mat corner.
+- With `seed_component` the colour mask keeps only road connected to the patch in front of
+  the car, so a region beyond a solid line is not road (replay frames 52-56: confidence
+  0.27 instead of 0.95, back to corner mode at 58). It stays off for sim tracks with a solid
+  centre line (D-038). An automatic switch after `seed_component_auto_frames` frames with a
+  confirmed dashed centre line was measured and left **off** by default: held-out PP clean
+  45/50 at 10 frames, 47/50 at 40, 48/50 off (sim false dashes); class mat 11/12, random
+  16/16, narrow 11/12 at 10. For the pink / office mats use `--det-param seed_component=1`.
+- Real races, auto vs off: valid 0.76/0.82, 0.42/0.44, 0.67/0.70, 0.41/0.43, 0.55/0.57;
+  centre at 12 cm differs by a median 0.1-2.3 mm (> 2 cm in 2-27 frames per race).
+- Tried and dropped: boundary type (thin line vs floor beyond the edge) - far lines blur in
+  the bird's-eye grid, so real road also showed "floor" on both sides.
