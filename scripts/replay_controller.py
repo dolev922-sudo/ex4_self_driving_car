@@ -118,7 +118,8 @@ def main() -> None:
         tms.append(1000 * (time.perf_counter() - t0))
         latched = (getattr(ctrl, "arc_state", None) == "LOST"
                    or (ctrl.p.fsm and getattr(ctrl, "fsm_state", None) == "LOST")
-                   or bool(getattr(ctrl, "_gave_up", False)))        # Pure Pursuit commit timeout
+                   or bool(getattr(ctrl, "_gave_up", False))         # Pure Pursuit commit timeout
+                   or bool(getattr(ctrl, "_lane_lost", False)))      # lane memory blind limit
         if a.rearm_on_lost and out.status == "lost" and latched:
             n_rearm += 1
             ctrl.reset()

@@ -666,3 +666,23 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   road region is noisy, so the arc enters TURN / LOST often (37 latched stops on the manual lap
   replay). It does not fix the actual root cause found in D-053 (the road region in the U-turns).
 - **Status:** not adopted; kept opt-in for reference. Defaults unchanged. No physical run.
+
+## D-055 — Lane memory with line labelling and blind turn continuation — **PROPOSED, opt-in, not accepted** (2026-12-23)
+**Idea (owner):** once a turn starts, keep turning in its direction while the dashed line is out of
+view; remember the road, label each visible line (left edge / dashes / right edge) by its offset
+from the remembered centre, and take the centre from whichever line is seen.
+**Implementation:** `controllers/lane_memory.py` (LaneMemory) + `ControllerParams.lane_memory`
+(default False). The detector exports dark-line cells as `road_grid[5]`. A confident detector path
+re-anchors the memory; corrections larger than 0.4 w in one frame are rejected; implausible widths
+(outside 0.07–0.20 m) are ignored. Blind with a turn in progress: hold the last steering at crawl
+speed up to 200° of yaw or 4 s, then latched stop (no auto-resume). Lane-mode speed cap 0.10 m/s.
+**Measured (sim + replays, 2026-12-23):**
+| | pink_v2 baseline | lane memory |
+|---|---|---|
+| pink sim, 10 seeds, laps | 0/10 | 1/10 (35–38 s, still with departures) |
+| first right turn (s≈0.6) passed | 0/10 | ~4/10 (rest leave at s 0.71–0.77) |
+| first U-turn (s≈1.3) | — | all that reach it leave (peak 370–410 mm) |
+| held-out 50 tracks, clean | 92 % | 78 % |
+| manual-lap replay, side agreement | 46 % | 9 % |
+**Decision:** kept as opt-in for further work; not adopted (worse on held-out and on real frames).
+Not tested on the car.

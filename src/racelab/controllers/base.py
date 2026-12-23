@@ -168,6 +168,15 @@ class ControllerParams:
     # the frame was taken is predicted from the commands, so it works after the bend left view.
     arc_trigger: bool = False
     arc_trigger_m: float = 0.0
+    # lane memory (D-055, opt-in, owner's design 2026-12-23): follow the centre rebuilt from any
+    # labelled line (dashes, left or right edge) and the remembered road; replaces corner / commit.
+    # When no line is seen at all: keep the last steering (crawl) until a line is seen again;
+    # after lane_blind_yaw_deg of commanded turning or lane_blind_max_s -> stop (no auto-resume).
+    lane_memory: bool = False
+    lane_blind_yaw_deg: float = 200.0
+    lane_blind_max_s: float = 4.0
+    lane_blind_min_steer: float = 0.2    # below this the car was not turning: blind -> hold, then lost
+    lane_v_cap_mps: float = 0.10         # oracle (pink_v2): valid laps up to 0.10 m/s on this mat
     arc_memory_s: float = 2.0
     commit_dash_off_m: float = 0.03      # dashed line within this of the car at z 0.06
     commit_hint_memory_s: float = 0.5    # commit only to a side a turn cue gave this recently;
@@ -235,6 +244,12 @@ class PathController:
         self._commit_dir = 0
         self._commit_t0 = -1e9
         self._gave_up = False
+        self._lane = None
+        self._lm_tcap = None
+        self._blind_t0 = None
+        self._blind_yaw = 0.0
+        self._blind_tl = None
+        self._lane_lost = False
         self._cue_t = -1e9          # last time a turn cue (hint) set the turn side
         self._cue_dir = 0           # ... and that side
         self._arc: tuple[float, float, int] | None = None   # (t_cap, centre z rear axle, side)
@@ -363,6 +378,72 @@ class PathController:
         self._record(t, out)
         return ControlOutput(out, None, None, 0.0, 0.0, status)
 
+    # ------------------------------------------------------------------ lane memory (D-055)
+    def _step_lane(self, x_cam, z_cam, confidence, t, frame_age_s, road_width, road_grid) -> ControlOutput:
+        from racelab.controllers.lane_memory import LaneMemory
+        p, m = self.p, self.p.model
+        if self._lane is None:
+            self._lane = LaneMemory()
+            # trust the detector's path at the same level as the ordinary controller does
+            self._lane.p.det_min_conf = p.min_confidence
+        if road_width:
+            self._road_w = float(road_width)
+        age = p.video_latency_s if frame_age_s is None else frame_age_s
+        t_cap = t - age
+        if self._lane_lost:
+            out = self._shape(Command(self._last.steering, 0.0), t)
+            self._record(t, out)
+            return ControlOutput(out, None, None, 0.0, 0.0, "lost")
+        if self._lm_tcap is not None:
+            self._lane.move(self._predict_motion(self._lm_tcap, t_cap), self._transform)
+        self._lm_tcap = t_cap
+        x = np.asarray(x_cam, float)
+        z = np.asarray(z_cam, float) + m.camera_ahead_m
+        ok = np.isfinite(x) & np.isfinite(z)
+        obs = self._lane.update(road_grid, self._road_w, x[ok], z[ok], confidence, m.camera_ahead_m)
+        if obs is not None and obs.confidence > 0 and obs.x.size >= 3:
+            self._blind_t0, self._blind_yaw, self._blind_tl = None, 0.0, None
+            xs, zs = obs.x, obs.z
+            if p.compensate_latency:
+                xs, zs = self._transform(xs, zs, self._predict_motion(t_cap, t + p.actuator_latency_s))
+            ahead = zs > 0.0
+            if ahead.sum() >= 3:
+                xs, zs = xs[ahead], zs[ahead]
+                self._good = (t_cap, obs.x, obs.z - m.camera_ahead_m)
+                self._hint = None
+                v_now = self._v_at_time(t + p.actuator_latency_s)
+                delta, kappa, target = self._steer(xs, zs, v_now, t)
+                v_ref = self._smooth_speed(min(p.lane_v_cap_mps, self._plan_speed(xs, zs, obs.confidence, "ok")), t)
+                st_ = m.steering_for(delta, v_ref)
+                out = self._shape(Command(st_, m.throttle_for(v_ref, st_)), t)
+                self._record(t, out)
+                return ControlOutput(out, np.stack([xs, zs], 1), target, kappa, v_ref, "lane")
+        # blind: no labelled line and no credible detector path
+        if self._blind_t0 is None:
+            self._blind_t0, self._blind_yaw, self._blind_tl = t, 0.0, t
+        s = self._last.steering
+        if abs(s) < p.lane_blind_min_steer:
+            if t - self._blind_t0 <= p.hold_s:
+                out = self._shape(self._last, t)
+                self._record(t, out)
+                return ControlOutput(out, None, None, 0.0, 0.0, "hold")
+            self._lane_lost = True
+        else:
+            thr = max(p.corner_min_throttle, m.throttle_for(p.corner_speed_mps, s))
+            v = m.speed_for(thr, s)
+            self._blind_yaw += abs(v * math.tan(m.delta_for(s, v)) / m.wheelbase_m) * max(0.0, t - self._blind_tl)
+            self._blind_tl = t
+            if (math.degrees(self._blind_yaw) > p.lane_blind_yaw_deg
+                    or t - self._blind_t0 > p.lane_blind_max_s):
+                self._lane_lost = True
+            else:
+                out = self._shape(Command(s, thr), t)      # keep the turn's direction (owner's rule)
+                self._record(t, out)
+                return ControlOutput(out, None, None, 0.0, p.corner_speed_mps, "turn")
+        out = self._shape(Command(s, 0.0), t)
+        self._record(t, out)
+        return ControlOutput(out, None, None, 0.0, 0.0, "lost")
+
     def _start_commit(self, t: float) -> None:
         if (self.p.commit_enable and self._commit_dir == 0 and self._turn_dir != 0
                 and self._turn_dir == self._cue_dir
@@ -459,6 +540,8 @@ class PathController:
              road_grid: tuple | None = None) -> ControlOutput:
         if self.p.fsm:
             return self._step_fsm(x_cam, z_cam, confidence, t, frame_age_s, road_width)
+        if self.p.lane_memory:
+            return self._step_lane(x_cam, z_cam, confidence, t, frame_age_s, road_width, road_grid)
         p, m = self.p, self.p.model
         self._centre_line = centre_line
         age = p.video_latency_s if frame_age_s is None else frame_age_s

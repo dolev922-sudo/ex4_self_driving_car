@@ -82,7 +82,7 @@ class ArcController(PathController):
         """Per arc: steering, curvature, effective free distance, seen free distance, unknown end,
         clearance. Public for tests and replay diagnostics."""
         p, g, m = self.p, self.g, self.p.model
-        mask, valid, x0, z0, cell = road_grid
+        mask, valid, x0, z0, cell = road_grid[:5]
         nz, nx = mask.shape
         mask = self._without_small_walls(mask, valid, cell)
         dt = cv2.distanceTransform((mask > 0).astype(np.uint8), cv2.DIST_L2, 3) * cell

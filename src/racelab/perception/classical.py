@@ -252,7 +252,9 @@ class ClassicalLaneDetector:
         est = self._detect(image_bgr)
         m = est.debug.get("mask") if est.debug else None
         if m is not None and getattr(self, "_valid", None) is not None and m.shape == self._valid.shape:
-            est.road_grid = (m, self._valid, float(self.xs[0]), float(self.zs[0]), float(self.p.cell_m))
+            dark = getattr(self, "_dark", None)
+            est.road_grid = (m, self._valid, float(self.xs[0]), float(self.zs[0]), float(self.p.cell_m),
+                             dark if dark is not None and dark.shape == m.shape else None)
         return est
 
     def _detect(self, image_bgr: np.ndarray) -> LaneEstimate:
@@ -287,6 +289,13 @@ class ClassicalLaneDetector:
             d2[valid] = self._maha(lab[valid], self._mu, self._cov)
             colour = (d2 < p.maha_threshold).astype(np.uint8)
         mask = colour if nn_bev is None else self._fuse_masks(colour, seed_ok, nn_bev)
+        self._dark = None
+        if self._mu is not None:
+            # line cells for the lane memory (D-055): clearly darker than the learned road,
+            # relative to its own brightness and spread (no fixed colour)
+            sl_ = float(np.sqrt(max(self._cov[0, 0], 1e-6)))
+            thr_ = float(self._mu[0]) - max(p.line_dark_k * sl_, p.line_dark_min_dl)
+            self._dark = (valid & (lab[..., 0] < thr_)).astype(np.uint8)
         if p.line_walls and self._mu is not None and mask is not None:
             sl = float(np.sqrt(max(self._cov[0, 0], 1e-6)))
             thr = float(self._mu[0]) - max(p.line_dark_k * sl, p.line_dark_min_dl)
