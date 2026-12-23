@@ -277,3 +277,19 @@ See `PROJECT_STATUS.md §Questions`.
 - Manual-lap VO: ~0.10 m/s at throttle 0.5 straight (n=12 steady samples) and 0.08-0.12 at lock,
   no slow-down at lock. Earlier: ~0.18 m/s at 0.47 straight and a stall at 0.46 at lock (run 10).
   Possible causes: battery level, floor, camera scale (KI-36). pink_v2 uses the manual-lap values.
+
+## KI-50 · 2026-12-23 · Open — Edge lines vanish from the road mask in the U-turns (pink mat)
+- Baseline (sim, pink_v2 detector, a placement every 1 cm through both U-turns, ground truth for
+  evaluation only): the road region reaches the OTHER leg of the hairpin in 14 % of placements
+  (s 1.29-1.40 and 2.47-2.53; 29 % with camera artefacts), area beyond an edge line > 20 cm2 in
+  52 % (88 % with artefacts), detector valid in 64 %, centre error median 9 / p90 48 mm.
+- Mechanism (mask stages inspected): (1) the 8 mm line is ~1.6 BEV cells; after blur and bilinear
+  sampling parts of it pass the road-colour test, leaving holes; (2) `_fill_enclosed` fills every
+  non-road piece with road colour on both sides - meant for the dashes, but on a mat where the
+  margin is road-coloured it also erases whole edge-line segments. Not image resolution: 1280 px
+  does not reduce it.
+- Real frames (run 7, manual lap) in the U-turns: the camera sees mostly the floor beyond the mat
+  and a road strip of ~0.1 m; the edge line and dashes near the car are clear. There the problem is
+  little visible road, not a leak.
+- Metric caveat: the pink sim world is a photo; its lines differ from the traced centre line by
+  ~5-7 mm, so line-exact metrics need a tolerance (15 mm used).
