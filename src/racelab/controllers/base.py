@@ -101,6 +101,17 @@ class ControllerParams:
     actuator_latency_s: float = 0.03     # ASSUMPTION
     compensate_latency: bool = True
     min_confidence: float = 0.25
+    # explicit turn state machine (R1-P6): FOLLOW -> TURN -> FOLLOW / LOST, replaces the hint /
+    # commit heuristics when on; arc-length target on the ordered path (R1-P5)
+    fsm: bool = False
+    fsm_turn_deg: float = 40.0           # heading change along the path that marks a sharp turn ...
+    fsm_turn_window_m: float = 0.25      # ... within this arc length of the path
+    fsm_side_memory_s: float = 1.5       # a turn side seen this recently may start TURN
+    fsm_turn_max_s: float = 4.0          # TURN longer than this -> LOST (stop, no auto-resume)
+    fsm_release_frames: int = 2          # consecutive credible paths that end TURN
+    fsm_release_max_x0_frac: float = 0.6 # credible: path starts within this x road width of the car
+    fsm_turn_mps: float = 0.06           # crawl speed while turning blind
+    fsm_curve_window_m: float = 0.20     # speed from the sharpest curvature within this arc length
     hold_s: float = 0.35                 # how long a lost path may be followed blind
     hold_speed_factor: float = 0.6
     # speed planner
@@ -229,10 +240,128 @@ class PathController:
         self._arc: tuple[float, float, int] | None = None   # (t_cap, centre z rear axle, side)
         self._v_s: float | None = None
         self._v_t: float | None = None
+        self._fsm_reset()
         self._reset_impl()
 
     def _reset_impl(self) -> None:
         pass
+
+    # ------------------------------------------------------------------ state machine (R1-P6)
+    def _fsm_reset(self) -> None:
+        self.fsm_state = "FOLLOW"
+        self._fsm_side, self._fsm_side_t = 0, -1e9
+        self._fsm_t0 = -1e9
+        self._fsm_ok_n = 0
+        self._fsm_valid_t = -1e9
+
+    @staticmethod
+    def _arclen(x: np.ndarray, z: np.ndarray) -> np.ndarray:
+        """Arc length along the ordered path, from the car (origin) to each point."""
+        seg = np.hypot(np.diff(x), np.diff(z))
+        return float(np.hypot(x[0], z[0])) + np.concatenate([[0.0], np.cumsum(seg)])
+
+    def _path_turn(self, x: np.ndarray, z: np.ndarray) -> int:
+        """+1/-1 if the path's heading changes by more than ``fsm_turn_deg`` to the right/left
+        within ``fsm_turn_window_m``; else 0."""
+        p = self.p
+        if x.size < 4:
+            return 0
+        s = self._arclen(x, z)
+        k = int(np.searchsorted(s, s[0] + p.fsm_turn_window_m))
+        k = max(3, min(k, x.size - 1))
+        h0 = math.atan2(x[min(2, k)] - x[0], z[min(2, k)] - z[0])
+        h1 = math.atan2(x[k] - x[k - 2], z[k] - z[k - 2])
+        dh = math.degrees(math.atan2(math.sin(h1 - h0), math.cos(h1 - h0)))
+        return 0 if abs(dh) < p.fsm_turn_deg else (1 if dh > 0 else -1)
+
+    def _fsm_speed(self, x: np.ndarray, z: np.ndarray, confidence: float) -> float:
+        p = self.p
+        v = p.v_cap_mps
+        lat = p.video_latency_s + p.actuator_latency_s
+        if p.latency_speed_k > 0 and lat > 0:
+            v = min(v, p.latency_speed_k / lat)
+        if x.size >= 5:
+            s = self._arclen(x, z)
+            h = np.unwrap(np.arctan2(np.gradient(x), np.gradient(z)))
+            kap = np.abs(np.gradient(h) / np.maximum(np.gradient(s), 1e-4))
+            win = s <= s[0] + p.fsm_curve_window_m
+            if win.any():
+                v = min(v, math.sqrt(p.a_lat_max / max(float(kap[win].max()), 1e-6)))
+        f = min(1.0, confidence / p.conf_full_speed)
+        v *= p.conf_speed_floor + (1.0 - p.conf_speed_floor) * f
+        return max(p.fsm_turn_mps, v)
+
+    def _step_fsm(self, x_cam, z_cam, confidence, t, frame_age_s, road_width) -> ControlOutput:
+        p, m = self.p, self.p.model
+        if not hasattr(self, "fsm_state"):
+            self._fsm_reset()
+        if road_width:
+            self._road_w = float(road_width)
+        age = p.video_latency_s if frame_age_s is None else frame_age_s
+        t_cap = t - age
+        x = np.asarray(x_cam, float)
+        z = np.asarray(z_cam, float) + m.camera_ahead_m
+        ok = np.isfinite(x) & np.isfinite(z)
+        x, z = x[ok], z[ok]
+        valid = confidence >= p.min_confidence and x.size >= 3
+        if valid:
+            if p.compensate_latency:
+                x, z = self._transform(x, z, self._predict_motion(t_cap, t + p.actuator_latency_s))
+            ahead = z > 0.0
+            valid = ahead.sum() >= 3
+            x, z = x[ahead], z[ahead]
+        if valid:
+            side = self._path_turn(x, z)
+            if side != 0:
+                self._fsm_side, self._fsm_side_t = side, t
+        w = self._road_w or 0.12
+        credible = valid and abs(float(x[0])) <= p.fsm_release_max_x0_frac * w
+
+        st = self.fsm_state
+        if st == "LOST":
+            return self._fsm_out(Command(self._last.steering, 0.0), t, "lost")
+        if st == "TURN":
+            self._fsm_ok_n = self._fsm_ok_n + 1 if credible else 0
+            if self._fsm_ok_n >= p.fsm_release_frames:
+                self.fsm_state = st = "FOLLOW"                 # credible road again
+            elif t - self._fsm_t0 > p.fsm_turn_max_s:
+                self.fsm_state = "LOST"
+                return self._fsm_out(Command(self._last.steering, 0.0), t, "lost")
+            else:
+                thr = m.throttle_for(p.fsm_turn_mps, float(self._fsm_side))
+                return self._fsm_out(Command(float(self._fsm_side), thr), t, "turn")
+        # FOLLOW
+        if valid:
+            self._fsm_valid_t = t
+            self._good = (t, x, z)
+        elif self._good is not None and t - self._fsm_valid_t <= p.hold_s:
+            tg, xg, zg = self._good                            # brief loss: dead-reckon the last path
+            x, z = self._transform(xg, zg, self._predict_motion(tg, t))
+            keep = z > 0.0
+            x, z = x[keep], z[keep]
+            if x.size < 3:
+                x = np.zeros(0)
+        else:
+            x = np.zeros(0)
+        if x.size < 3:
+            if self._fsm_side != 0 and t - self._fsm_side_t <= p.fsm_side_memory_s:
+                self.fsm_state, self._fsm_t0, self._fsm_ok_n = "TURN", t, 0
+                thr = m.throttle_for(p.fsm_turn_mps, float(self._fsm_side))
+                return self._fsm_out(Command(float(self._fsm_side), thr), t, "turn")
+            self.fsm_state = "LOST"
+            return self._fsm_out(Command(self._last.steering, 0.0), t, "lost")
+        v_now = self._v_at_time(t + p.actuator_latency_s)
+        delta, kappa, target = self._steer(x, z, v_now, t)
+        v_ref = self._smooth_speed(self._fsm_speed(x, z, confidence if valid else 0.0), t)
+        st_ = m.steering_for(delta, v_ref)
+        out = self._shape(Command(st_, m.throttle_for(v_ref, st_)), t)
+        self._record(t, out)
+        return ControlOutput(out, np.stack([x, z], 1), target, kappa, v_ref, "ok" if valid else "hold")
+
+    def _fsm_out(self, cmd: Command, t: float, status: str) -> ControlOutput:
+        out = self._shape(cmd, t)
+        self._record(t, out)
+        return ControlOutput(out, None, None, 0.0, 0.0, status)
 
     def _start_commit(self, t: float) -> None:
         if (self.p.commit_enable and self._commit_dir == 0 and self._turn_dir != 0
@@ -327,6 +456,8 @@ class PathController:
              frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None,
              road_width: float | None = None,
              centre_line: tuple[float, float, int] | None = None) -> ControlOutput:
+        if self.p.fsm:
+            return self._step_fsm(x_cam, z_cam, confidence, t, frame_age_s, road_width)
         p, m = self.p, self.p.model
         self._centre_line = centre_line
         age = p.video_latency_s if frame_age_s is None else frame_age_s
@@ -577,6 +708,21 @@ def racing_line(x: np.ndarray, z: np.ndarray, half: float, n: int = 16, iters: i
         y[1:-1] = np.clip(0.5 * y[1:-1] + 0.5 * mid, lo[1:-1], hi[1:-1])
         y[-1] = xc[-1]
     return np.clip(np.interp(z, zz, y), x - half, x + half)
+
+
+def point_at_arclength(x: np.ndarray, z: np.ndarray, L: float) -> tuple[float, float] | None:
+    """Target at arc length L along an ordered path (near -> far), measured from the car (R1-P5,
+    finding E): on a hairpin the point L away in a straight line can lie across the turn."""
+    if x.size < 2:
+        return None
+    s = float(np.hypot(x[0], z[0])) + np.concatenate([[0.0], np.cumsum(np.hypot(np.diff(x), np.diff(z)))])
+    if s[-1] <= L:
+        return float(x[-1]), float(z[-1])
+    i = int(np.searchsorted(s, L))
+    if i == 0:
+        return float(x[0]), float(z[0])
+    f = (L - s[i - 1]) / max(1e-9, s[i] - s[i - 1])
+    return float(x[i - 1] + f * (x[i] - x[i - 1])), float(z[i - 1] + f * (z[i] - z[i - 1]))
 
 
 def point_at_distance(x: np.ndarray, z: np.ndarray, L: float) -> tuple[float, float] | None:

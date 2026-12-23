@@ -16,7 +16,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from racelab.controllers.base import ControllerParams, PathController, fit_path, point_at_distance
+from racelab.controllers.base import (ControllerParams, PathController, fit_path, point_at_arclength,
+                                      point_at_distance)
 
 
 # ---------------------------------------------------------------------- Pure Pursuit
@@ -37,8 +38,8 @@ class PurePursuitController(PathController):
 
     def _steer(self, x, z, v, t):
         L = max(self.g.min_lookahead_m, self.g.lookahead_m + self.g.lookahead_per_mps * v,
-                getattr(self, "_turn_look", 0.0))
-        tgt = point_at_distance(x, z, L)
+                0.0 if self.p.fsm else getattr(self, "_turn_look", 0.0))
+        tgt = point_at_arclength(x, z, L) if self.p.fsm else point_at_distance(x, z, L)
         if tgt is None:
             return 0.0, 0.0, None
         tx, tz = tgt

@@ -69,3 +69,55 @@ def test_b_prediction_uses_the_applied_speed():
     za = a._predict_motion(0.0, t)[1]
     zb = b._predict_motion(0.0, t)[1]
     assert za < zb
+
+
+# ---------------------------------------------------------------- finding E (P5) / turn FSM (P6)
+def test_e_arclength_target_follows_a_hairpin():
+    from racelab.controllers.base import point_at_arclength, point_at_distance
+    a = np.linspace(0, np.pi, 60)                        # U-turn to the right, radius 0.08 m
+    x, z = 0.08 - 0.08 * np.cos(a), 0.05 + 0.08 * np.sin(a)
+    x = np.r_[np.zeros(5), x]; z = np.r_[np.linspace(0.0, 0.05, 5), z]
+    ta = point_at_arclength(x, z, 0.20)
+    td = point_at_distance(x, z, 0.20)
+    assert ta[0] > 0.10 and ta[1] < 0.15                  # on the far side of the turn, close by
+    assert abs(td[0] - ta[0]) > 0.02 or abs(td[1] - ta[1]) > 0.02
+
+
+def _fsm():
+    c = _pp()
+    c.p.fsm = True
+    c.p.compensate_latency = False
+    return c
+
+
+def test_fsm_turns_to_the_seen_side_when_the_road_leaves_the_view():
+    c = _fsm()
+    a = np.linspace(0, np.pi / 2, 30)                     # path bending 90 deg to the right
+    x = np.r_[np.zeros(10), 0.1 - 0.1 * np.cos(a)]; z = np.r_[np.linspace(0.02, 0.1, 10), 0.1 + 0.1 * np.sin(a)]
+    c.step(x, z, 1.0, 0.0)
+    assert c.fsm_state == "FOLLOW" and c._fsm_side == 1
+    out = c.step(np.zeros(0), np.zeros(0), 0.0, 1.0)      # road gone (past hold_s)
+    assert c.fsm_state == "TURN" and out.status == "turn" and out.command.steering > 0
+
+
+def test_fsm_releases_only_on_credible_paths_and_times_out_to_lost():
+    c = _fsm()
+    a = np.linspace(0, np.pi / 2, 30)
+    x = np.r_[np.zeros(10), 0.1 - 0.1 * np.cos(a)]; z = np.r_[np.linspace(0.02, 0.1, 10), 0.1 + 0.1 * np.sin(a)]
+    c.step(x, z, 1.0, 0.0)
+    c.step(np.zeros(0), np.zeros(0), 0.0, 1.0)
+    far = np.full(10, 0.2)                                # a path far to the side: not credible (D2)
+    c.step(far, np.linspace(0.05, 0.3, 10), 1.0, 1.05)
+    c.step(far, np.linspace(0.05, 0.3, 10), 1.0, 1.10)
+    assert c.fsm_state == "TURN"
+    xs, zs = _straight()
+    c.step(xs, zs, 1.0, 1.15)
+    c.step(xs, zs, 1.0, 1.20)
+    assert c.fsm_state == "FOLLOW"
+    d = _fsm()
+    d.step(x, z, 1.0, 0.0)
+    d.step(np.zeros(0), np.zeros(0), 0.0, 1.0)
+    out = d.step(np.zeros(0), np.zeros(0), 0.0, 1.0 + d.p.fsm_turn_max_s + 0.1)
+    assert d.fsm_state == "LOST" and out.command.throttle == 0.0
+    out = d.step(xs, zs, 1.0, 9.0)                        # no auto-resume after LOST
+    assert d.fsm_state == "LOST" and out.command.throttle == 0.0

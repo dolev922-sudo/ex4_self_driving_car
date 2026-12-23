@@ -36,3 +36,4 @@ Pre-recovery state: tag `pre-recovery` (commit 90eae29). No new AI, UI or traini
 - 2026-12-22 P3 done (D-050): history = approved commands. Pink sim: 0/6 valid laps.
 - 2026-12-22 P4 (part): oracle + feasibility (D-051, KI-48). Only valid oracle lap: left lock 18, 0.04 m/s. Scenario suite still open.
 - 2026-12-23 P7 (turning) done (D-052): pink_v2 from the manual lap; oracle valid up to 0.10 m/s; camera pipeline 0/6 -> P5-P6 next.
+- 2026-12-23 P5/P6 opt-in (D-053): perception is the main fault; march + FSM -> 6/12 laps completed, 0 valid (U-turn region leak). Next: leak fix.

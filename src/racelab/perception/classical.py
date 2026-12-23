@@ -61,6 +61,16 @@ class DetectorParams:
     trace_turn_deg: float = 45.0
     trace_single_max_m: float = 0.2297
     trace_agree_frac: float = 0.35    # >0: dashed centre line seen this often -> seed_component (sim: worse, D-043)
+    # ordered centre path by marching along the middle of the road region (R1-P5, finding E):
+    # follows bends past 90 deg, which a path x(z) cannot describe
+    centre_march: bool = False
+    march_step_m: float = 0.012
+    march_max_turn_deg: float = 45.0     # per step
+    march_len_m: float = 0.40
+    march_min_half_frac: float = 0.30    # stop where the corridor is narrower than this x half width
+    march_max_half_frac: float = 1.6     # ... or wider (the region leaked past a faint line)
+    march_conf_len_m: float = 0.15
+    march_start_z_m: float = 0.12        # continue the edge-fitted path from here (if it reaches)       # march confidence = path length / this (capped at 1)
     seed_component: bool = False        # keep only road cells connected to the patch in front of
                                         # the car: solid lines / kerbs act as walls (KI-41)
     search_m: float = 0.03981              # re-acquire window around the previous centre
@@ -355,6 +365,32 @@ class ClassicalLaneDetector:
             if dres0.path is not None and len(dres0.chain) >= p.dash_track_min:
                 center_x = np.interp(self.zs, dres0.path[:, 1], dres0.path[:, 0]) \
                     if np.all(np.diff(dres0.path[:, 1]) > 0) else np.full(self.zs.shape, dres0.path[1, 0])
+        march = None
+        self._march_leak = False
+        if p.centre_march:
+            st_, near_ = None, None
+            pa_ = np.asarray(pts) if len(pts) else np.zeros((0, 2))
+            if len(pa_):
+                z1 = p.march_start_z_m
+                sel = pa_[(pa_[:, 1] >= z1 - 0.06) & (pa_[:, 1] <= z1 + 0.01)]
+                if len(sel) >= 5 and np.ptp(sel[:, 1]) > 0.02:
+                    # raw row-scan centres close to the car (before the global quadratic fit,
+                    # which is already wrong at turn entries)
+                    b, a0 = np.polyfit(sel[:, 1], sel[:, 0], 1)
+                    st_ = (float(b * z1 + a0), float(z1), float(np.arctan(b)))
+                    zn = self.zs[(self.zs >= sel[:, 1].min()) & (self.zs < z1)][::3]
+                    near_ = np.stack([b * zn + a0, zn], 1)
+            march = self._march_centre(mask, st_, near_ if st_ is not None else None)
+            if march is None and st_ is not None:
+                march = self._march_centre(mask)
+        if march is not None:
+            # a path that keeps a road-wide corridor is evidence in its own right; the row-count
+            # confidence above is low in every sharp turn (few BEV rows contain road)
+            m_len = float(np.sum(np.hypot(*np.diff(march, axis=0).T)))
+            conf = max(conf, min(1.0, m_len / p.march_conf_len_m) * (1.0 if seed_ok else 0.5))
+        if center_x is None and march is not None and conf >= p.min_valid_conf:
+            center_x = np.full(self.zs.shape, float(march[0, 0]))   # placeholder: the march is the path
+            fitted = center_x
         if center_x is None:
             return self._empty(seed_ok, scale, W0, H0, conf=self._track_conf,
                                debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts)})
@@ -423,6 +459,8 @@ class ClassicalLaneDetector:
                         if th is None or th[0] != dt_[0] or dt_[1] < th[1]:
                             self._turn_hint = dt_
                     conf = max(conf, dres.confidence)
+        if march is not None:
+            cxz = march
         u, v = self.cam.ground_to_image(cxz[:, 0], cxz[:, 1], W0, H0)
         c_px = np.stack([u, v], axis=1)
 
@@ -446,6 +484,83 @@ class ClassicalLaneDetector:
                    "trace_px": [] if trace is None else trace.lines_px,
                    "dash_track": None if dres is None else (len(dres.chain), dash_used, dres.turn)},
             turn_hint=self._turn_hint, centre_line=self._centre_line(dres))
+
+    def _march_centre(self, mask: np.ndarray, start: tuple[float, float, float] | None = None,
+                      near: np.ndarray | None = None) -> np.ndarray | None:
+        """Ordered centre path (x, z) along the ridge of the road region's distance transform.
+
+        From the middle of the seed patch, step ``march_step_m`` at a time towards the point of
+        the road region farthest from its edges, within +-``march_max_turn_deg`` of the current
+        heading (small turns preferred). Stops where the corridor gets too narrow (road ends, view
+        edge) or after ``march_len_m``. None if shorter than 3 steps."""
+        p = self.p
+        dt = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3)
+        nz, nx = dt.shape
+        x0, z0 = float(self.xs[0]), float(self.zs[0])
+        c = p.cell_m
+        half = 0.5 * (self._width or p.road_width_init_m)
+        stop_dt = p.march_min_half_frac * half / c
+        leak_dt = p.march_max_half_frac * half / c
+
+        def dt_at(x, z):
+            j, i = (x - x0) / c, (z - z0) / c
+            if not (0 <= i < nz - 1 and 0 <= j < nx - 1):
+                return -1.0
+            i0, j0 = int(i), int(j)
+            a, b = i - i0, j - j0
+            return float((1 - a) * ((1 - b) * dt[i0, j0] + b * dt[i0, j0 + 1])
+                         + a * ((1 - b) * dt[i0 + 1, j0] + b * dt[i0 + 1, j0 + 1]))
+
+        if start is not None:
+            # from the edge-fitted path (accurate near the car, where a centre dash touching the
+            # view edge splits the region into two lanes)
+            x, z, th = start
+            if dt_at(x, z) < stop_dt:
+                return None
+            pts = [(float(q[0]), float(q[1])) for q in (near if near is not None else [])] + [(x, z)]
+        else:
+            zi0, zi1 = np.searchsorted(self.zs, p.seed_z)
+            xi0, xi1 = np.searchsorted(self.xs, [-p.seed_x_half_m * 2, p.seed_x_half_m * 2])
+            zi = (zi0 + zi1) // 2
+            row = dt[zi, xi0:xi1]
+            if row.size == 0 or row.max() < stop_dt:
+                return None
+            x, z = float(self.xs[xi0 + int(np.argmax(row))]), float(self.zs[zi])
+            th = 0.0                               # heading from +z towards +x
+            pts = [(x, z)]
+        r = p.march_step_m
+        phis = np.radians(np.arange(-p.march_max_turn_deg, p.march_max_turn_deg + 1e-9, 5.0))
+        n = int(p.march_len_m / r)
+        for _ in range(n):
+            best, bphi = -1.0, 0.0
+            for ph in phis:
+                a = th + ph
+                v = dt_at(x + r * np.sin(a), z + r * np.cos(a)) - 0.004 * abs(np.degrees(ph))
+                if v > best:
+                    best, bphi = v, ph
+            if best > leak_dt:
+                self._march_leak = True            # the region leaked: no trustworthy path here
+                break
+            if best < stop_dt:
+                break
+            th += bphi
+            x, z = x + r * np.sin(th), z + r * np.cos(th)
+            if z < 0.0:
+                break
+            pts.append((x, z))
+        if len(pts) < 4:
+            return None
+        a = np.asarray(pts)
+        if len(a) >= 5:                             # light smoothing (ragged mask edges)
+            k = np.array([1, 2, 3, 2, 1], float) / 9
+            sm = np.stack([np.convolve(np.pad(a[:, i], 2, mode="edge"), k, "valid") for i in (0, 1)], 1)
+            sm[0] = a[0]
+            a = sm
+        seg = [a[:1]]
+        for q0, q1 in zip(a[:-1], a[1:]):
+            k = max(1, int(np.hypot(*(q1 - q0)) / c))
+            seg.append(q0 + (q1 - q0) * (np.arange(1, k + 1)[:, None] / k))
+        return np.concatenate(seg, axis=0)
 
     def _centre_line(self, dres) -> tuple[float, float, int] | None:
         if dres is None or dres.path is None or len(dres.chain) < 2:

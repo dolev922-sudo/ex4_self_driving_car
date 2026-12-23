@@ -620,3 +620,24 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   0.10 m/s (36.7 / 28.9 / 24.2 s), centre line at 0.06 / 0.08 m/s; faster leaves the road.
   Camera pipeline in the sim with pink_v2: 0/6 valid laps -> the remaining fault is turn detection /
   control (P5-P6), not the car.
+
+## D-053 — Ordered centre path (march) and explicit turn state machine, opt-in (R1-P5/P6, 2026-12-23)
+- **Root cause found (diagnostic, oracle drives, perception compared with ground truth):** the
+  centre path is the main fault. Error on straights ~7 mm, before / in turns 17-68 mm (road half
+  width 59 mm); in sharp turns the detector even marks itself invalid (row-count confidence) and
+  inside the U-turns the road region leaks past faint lines. Pure Pursuit aimed 0.09 m ahead
+  (straight-line distance) and 0.28 m with a turn hint - across an 8 cm hairpin.
+- **What (all off by default, DetectorParams.centre_march / ControllerParams.fsm):**
+  `centre_march` walks the ridge of the road region's distance transform from the raw near-car
+  centres (fallback: seed), stops when the corridor is too narrow or leaks (wider than 1.6x),
+  confidence from its length. `fsm`: FOLLOW (Pure Pursuit, target by ARC LENGTH, speed from path
+  curvature) -> TURN (full lock to the side of the last sharp turn seen on the path, crawl) ->
+  FOLLOW only after 2 credible paths (start within 0.6 road width of the car), TURN > 4 s -> LOST
+  (stop, no auto-resume).
+- **Evidence:** static placements every 5 cm: valid 87 % -> 100 %, p90 error 72 -> 62 mm.
+  Closed loop pink sim (pink_v2, march + fsm, lookahead 0.05 m, no camera artefacts): laps
+  completed 6/12 (34.5-48 s) where all previous configurations stopped at turn 1, but every lap had
+  1-6 departures -> 0 valid laps. Remaining fault: the region leak inside the U-turns (car follows a
+  straight path through the U). Invalidating leaked frames made it worse (3/12) and was reverted.
+- **Next:** a perception fix for the leak (stop the road region at the edge lines even when they are
+  faint in the BEV), then per-turn gates. Not yet in any profile; no physical run.
