@@ -309,3 +309,11 @@ See `PROJECT_STATUS.md §Questions`.
 - Not "slightly over the line" (owner: a brief touch that returns to the lane is acceptable in the
   race): these are real departures. Cause is control (full-lock commit for a moderate-radius turn),
   not perception.
+- 2026-12-23 tried and reverted: corner / commit steering from the measured path curvature
+  instead of full lock. The per-frame curvature of the visible path swings 0.2-24 1/m within the
+  turn (true ~6.7); a 0.6 s median is steadier but, when the corner starts, the visible path is
+  mostly the straight before the turn, so the turn is under-estimated: the car now leaves on the
+  OUTSIDE at s ~0.76 (6 seeds x gain 1.0 / 1.3: 0 laps). The needed radius is not observable
+  from the current path at commit time. Next candidates: during commit follow the visible road
+  when it is credible (lock only when the road is out of view), or take the radius from the
+  traced edge lines, which reach further.
