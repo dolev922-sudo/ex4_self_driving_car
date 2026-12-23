@@ -4,7 +4,7 @@ import av, cv2
 
 URL = "rtsp://172.16.11.1/live/ch00_1"
 name = sys.argv[1] if len(sys.argv) > 1 else "intrinsics"
-duration = {"intrinsics": 60.0, "floor": 5.0}.get(name, 30.0)
+duration = 60.0 if name.startswith("intrinsics") else 5.0 if name.startswith("floor") else 30.0
 every = 0.5  # seconds between saved frames
 
 out = pathlib.Path("recordings/calib") / f"{name}_{time.strftime('%Y%m%d_%H%M%S')}"
