@@ -151,6 +151,9 @@ class LaneEstimate:
     # dashed centre line near the car (D-046, dash tracker): (x at z 0.09 m, heading deg + right,
     # dashes in the chain), or None
     centre_line: tuple[float, float, int] | None = None
+    # BEV road region for controllers that read it directly (arc controller, D-054):
+    # (mask uint8 rows=z cols=x, valid bool same shape, x0, z0, cell) in camera ground metres
+    road_grid: tuple | None = None
 
 
 class ClassicalLaneDetector:
@@ -236,6 +239,13 @@ class ClassicalLaneDetector:
 
     # ------------------------------------------------------------------ detect
     def detect(self, image_bgr: np.ndarray) -> LaneEstimate:
+        est = self._detect(image_bgr)
+        m = est.debug.get("mask") if est.debug else None
+        if m is not None and getattr(self, "_valid", None) is not None and m.shape == self._valid.shape:
+            est.road_grid = (m, self._valid, float(self.xs[0]), float(self.zs[0]), float(self.p.cell_m))
+        return est
+
+    def _detect(self, image_bgr: np.ndarray) -> LaneEstimate:
         p = self.p
         H0, W0 = image_bgr.shape[:2]
         W = p.work_width

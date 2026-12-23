@@ -10,7 +10,7 @@ from racelab.controllers.classical import CONTROLLERS, make_controller
 from racelab.core.types import Command
 
 Z = np.linspace(0.06, 0.55, 30)
-NAMES = list(CONTROLLERS)
+NAMES = [n for n in CONTROLLERS if n != "arc"]  # arc needs a BEV road grid: tests/test_arc_controller.py
 
 
 def params(**kw):

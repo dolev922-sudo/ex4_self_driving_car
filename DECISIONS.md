@@ -641,3 +641,28 @@ Format: ID · date · status (Proposed / Accepted / Superseded) · decision · a
   straight path through the U). Invalidating leaked frames made it worse (3/12) and was reverted.
 - **Next:** a perception fix for the leak (stop the road region at the edge lines even when they are
   faint in the BEV), then per-turn gates. Not yet in any profile; no physical run.
+
+## D-054 — Arc-selection ("tentacles") controller — **PROPOSED, not accepted** (2026-12-23)
+- **Proposal (from the cloud session):** instead of fitting a centre line and aiming Pure Pursuit
+  at it, roll out ~11 constant-steering arcs of the calibrated (asymmetric) vehicle model, test each
+  against the BEV road region (edge lines are walls, leaving the view is "unknown", only road
+  connected to the car counts), pick by free distance + small clearance / dash / smoothness terms,
+  speed from the chosen arc. When no arc is free: continue the last turning arc at crawl
+  (throttle >= 0.5 on the car), commanded-yaw budget 200 deg, then latched LOST.
+- **Prototype:** `src/racelab/controllers/arc.py` (`arc`, opt-in; simulator, benchmark and replay
+  only, NOT offered by the live server). Detector exposes its BEV road grid
+  (`LaneEstimate.road_grid`); arcs are moved to the pose at actuation time (latency), tested with the
+  car's 4 body corners; centre-line dashes (small non-road blobs) are not walls.
+  `scripts/replay_controller.py` replays recorded drives through any controller (open loop).
+- **Evaluation (all measured 2026-12-23; numbers in PROJECT_STATUS "R1 arc evaluation"):**
+  pink simulator (`--live-config` camera, vehicle, latency), 10 seeds each, no valid lap for any
+  controller; clean distance to the first departure median 0.62-0.70 m for arc vs 0.64-0.65 m for
+  Pure Pursuit (lap 2.96 m). Replay of the owner's manual lap: steering side agrees with the human
+  in 19 % of human full-lock frames (Pure Pursuit 45 %). On real frames arc never chose more than
+  0.4-0.6 of the lock in the U-turns (needed: full lock).
+- **Why it under-performs (observed):** free distance in a ~0.3 m wide view rewards gentle arcs
+  that stay in the visible road longer, even when they leave the road just beyond the view; the
+  sharp arcs that the hairpins need hit the edge line within a few cm, and on real frames the far
+  road region is noisy, so the arc enters TURN / LOST often (37 latched stops on the manual lap
+  replay). It does not fix the actual root cause found in D-053 (the road region in the U-turns).
+- **Status:** not adopted; kept opt-in for reference. Defaults unchanged. No physical run.

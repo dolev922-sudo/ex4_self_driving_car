@@ -22,7 +22,9 @@ from racelab.controllers.classical import CONTROLLERS, MPCGains, PIDGains, PPGai
 
 ROOT = Path(__file__).resolve().parents[3]
 CAMERA = ROOT / "configs" / "camera" / "xk6401_provisional.json"
-GAINS = {"pure_pursuit": PPGains, "pid": PIDGains, "mpc": MPCGains}
+from racelab.controllers.arc import ArcGains  # noqa: E402
+
+GAINS = {"pure_pursuit": PPGains, "pid": PIDGains, "mpc": MPCGains, "arc": ArcGains}
 
 
 @dataclass

@@ -244,7 +244,8 @@ class LiveSession:
                                 est.confidence if est.valid else 0.0, t, frame_age_s=age_est,
                                 turn_hint=getattr(est, "turn_hint", None),
                                 centre_line=getattr(est, "centre_line", None),
-                                road_width=getattr(est, "road_width_m", None))
+                                road_width=getattr(est, "road_width_m", None),
+                                road_grid=getattr(est, "road_grid", None))
                 ctrl_ms = 1000 * (time.perf_counter() - t1)
             if mode == "manual":
                 mc, mt = manual

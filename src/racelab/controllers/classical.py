@@ -171,6 +171,10 @@ CONTROLLERS = {
     "mpc": MPCController,
 }
 
+from racelab.controllers.arc import ArcController  # noqa: E402  (PROPOSED, opt-in, D-054)
+
+CONTROLLERS["arc"] = ArcController
+
 
 def make_controller(name: str, params: ControllerParams | None = None, **gains) -> PathController:
     cls = CONTROLLERS[name]

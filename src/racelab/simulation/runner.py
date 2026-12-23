@@ -93,7 +93,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                                   est.confidence if est.valid else 0.0, env.t, frame_age_s=age,
                                   turn_hint=getattr(est, "turn_hint", None),
                                   centre_line=getattr(est, "centre_line", None),
-                                  road_width=getattr(est, "road_width_m", None))
+                                  road_width=getattr(est, "road_width_m", None),
+                                  road_grid=getattr(est, "road_grid", None))
             t_ctrl.append(time.perf_counter() - t1)
             t_perc.append(t1 - t0)
             if (time.perf_counter() - t0) * 1000 > deadline_ms:
@@ -146,6 +147,9 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
         wall_s=wall, sim_fps=n / wall if wall > 0 else 0.0, safety_state=sup.state.value,
         stop_reason=stop_reason,
         extra={"controller": controller.name, "status_counts": statuses,
+               "progress_m": float(env.laps.best_progress),
+               "shortcuts": sum(1 for e in env.laps.events if e.kind == "shortcut"),
+               "control_ms_median": float(1000 * np.median(t_ctrl)) if t_ctrl else 0.0,
                "control_ms_p95": float(1000 * np.percentile(t_ctrl, 95)) if t_ctrl else 0.0,
                "safety_faults": sum(1 for tr in sup.transitions if tr.dst == SafetyState.FAULT),
                "deadline_misses": deadline_misses, "control_cycles": len(t_ctrl),

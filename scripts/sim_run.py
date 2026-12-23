@@ -213,7 +213,9 @@ def main() -> None:
             Path(a.step_log).write_text(json.dumps(slog, default=lambda o: o.tolist() if hasattr(o, "tolist") else str(o)))
         print(f"{tr.name:10s} laps={r.laps} times={[round(x, 2) for x in r.lap_times]} "
               f"departures={r.departures} valid={r.valid} mean|lat|={1000 * r.mean_abs_lateral:.1f} mm "
-              f"stop={r.stop_reason} fps={r.sim_fps:.0f}")
+              f"stop={r.stop_reason} fps={r.sim_fps:.0f} "
+              f"progress={r.extra.get('progress_m', 0):.2f}m shortcuts={r.extra.get('shortcuts', 0)} "
+              f"ctrl_ms={r.extra.get('control_ms_median', 0):.2f}/{r.extra.get('control_ms_p95', 0):.2f}")
     ok = sum(1 for r in results if r["valid"] and r["laps"] >= a.laps)
     summary = {"episodes": len(results), "clean_completed": ok, "args": vars(a)}
     print(json.dumps(summary))

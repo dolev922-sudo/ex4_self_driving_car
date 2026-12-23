@@ -11,8 +11,31 @@
 | M6 Perception AI | 🧊 frozen by owner (D-030); delivered, synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
 | M7 Driving AI | 🧊 frozen by owner (D-030); delivered, learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
 | M8 Web application | ✅ delivered — **awaiting owner approval**; Playwright smoke tests pass on desktop + phone (sim); not yet tried on a real phone or with the real car | 2026-12-18 |
-| R1 Recovery | 🟥 opened 2026-12-22: one valid physical lap < 60 s (docs/RECOVERY_PLAN.md). P0 ✔ P1 SI units ✔ · AI + MPC frozen (D-047) | 2026-12-22 |
+| R1 Recovery | 🟥 opened 2026-12-22: one valid physical lap < 60 s (docs/RECOVERY_PLAN.md). P0-P7 delivered (P5/P6 opt-in, D-053) · AI + MPC frozen (D-047) · arc controller evaluated 2026-12-23: **not adopted** (D-054, Proposed) | 2026-12-23 |
 | M9–M10 | 🟨 M9 started 2026-12-21: real-scale fix (road 0.12-0.16 m measured, D-031), re-tune + benchmark v2 (Pure Pursuit 92 % clean, sim); owner drove the hairpin by hand (slow, full lock) → corner mode (D-032): class mat 2 clean laps ~25 s in sim (nominal car); success depends on the real steering lock → **measure the lock in degrees, then first slow autonomous run on the mat** | 2026-12-21 |
+
+## R1 arc evaluation (2026-12-23, local session, evaluation only — D-054 Proposed)
+No default changed, no physical run. Pure Pursuit = current pink_v2 settings.
+
+| Check | Pure Pursuit | arc |
+|---|---|---|
+| Pink sim, `--live-config`, 10 seeds: valid laps | 0/10 | 0/10 |
+| ... clean distance to 1st departure (median, lap 2.96 m) | 0.64 m (v 0.42) / 0.65 m (v 0.10) | 0.62 m / 0.70 m (+clearance x3) |
+| Manual-lap replay: side agrees with the human (full-lock frames) | 45 % | 19 % |
+| Manual-lap replay: latched LOST (re-armed for the diagnostic) | 0 | 37 |
+| Run 7 U-turn (frames 166-208), needed full right | +1.00 (commit) | +0.20..+0.40 |
+| Class mat sim, 4 seeds: valid laps | 3/4 (22.2-22.4 s) | 0/4 (1 lap with 2 departures) |
+| Held-out 50 (no tuning, includes random style): clean races | 92 % | 62 % |
+| Narrow (width 0.10) | not run | not run |
+| Control time per frame on real frames, median / p95 / max | 0.4-0.8 / 1.1 / 8 ms | 3-5.5 / 6.8 / 13.7 ms |
+
+- The benchmark ranking put arc first only through lane retention (96 vs 94 %); clean races and
+  laps are much worse.
+- Also measured: FSM opt-in (D-053) at 0.10 m/s, 10 seeds: no departure before ~0.70-0.78 m, then 1.
+- Not tested: physical car; narrow scenario; arc gains are untuned defaults (one variant with
+  clearance x3); run 9 wrong-side point (frame not identified) and run 10 stall (open-loop replay
+  cannot show motion; arc's 0.5 crawl floor is a design choice, not a result).
+- Open: the real blocker remains the road region inside the U-turns (D-053), for every controller.
 
 ## M8 summary (2026-12-18, local session)
 

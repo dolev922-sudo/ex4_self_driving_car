@@ -455,7 +455,8 @@ class PathController:
     def step(self, x_cam: np.ndarray, z_cam: np.ndarray, confidence: float, t: float,
              frame_age_s: float | None = None, turn_hint: tuple[int, float] | None = None,
              road_width: float | None = None,
-             centre_line: tuple[float, float, int] | None = None) -> ControlOutput:
+             centre_line: tuple[float, float, int] | None = None,
+             road_grid: tuple | None = None) -> ControlOutput:
         if self.p.fsm:
             return self._step_fsm(x_cam, z_cam, confidence, t, frame_age_s, road_width)
         p, m = self.p, self.p.model
