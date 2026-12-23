@@ -58,7 +58,15 @@ def run_one(spec: ControllerSpec, sc: Scenario, race_s: float = RACE_S, video: s
     cam = CameraModel.load(CAMERA)
     env, lat_est = sc.build(cam)
     ctrl = spec.build(lat_est, cam.camera_ahead_of_rear_axle_m)
-    r = run_episode(env, max_time=race_s, stop_on_departure=True, target_laps=None, controller=ctrl,
+    dp = None
+    if os.environ.get("RACELAB_DET_PARAMS"):           # benchmark --det-param
+        from racelab.perception.classical import DetectorParams
+        dp = DetectorParams(work_width=env.cfg.width)
+        for item in os.environ["RACELAB_DET_PARAMS"].split(","):
+            k, v = item.split("=")
+            cur = getattr(dp, k)
+            setattr(dp, k, (v in ("1", "true", "True")) if isinstance(cur, bool) else type(cur)(float(v)))
+    r = run_episode(env, max_time=race_s, stop_on_departure=True, target_laps=None, controller=ctrl, det_params=dp,
                     max_throttle=1.0, s0=sc.s0_frac * env.track.length, assumed_video_latency=lat_est,
                     video_path=video)
     d = asdict(r)

@@ -293,3 +293,19 @@ See `PROJECT_STATUS.md §Questions`.
   little visible road, not a leak.
 - Metric caveat: the pink sim world is a photo; its lines differ from the traced centre line by
   ~5-7 mm, so line-exact metrics need a tolerance (15 mm used).
+- 2026-12-23 opt-in fix tried (`line_walls` + `region_max_z_m`, DetectorParams, off by default):
+  U-turn placements, other-leg leak 14 -> 4 % (camera artefacts 29 -> 11 %), centre error with
+  artefacts median 39 -> 11 mm; most of the clean-image gain comes from the 0.30 m range limit
+  alone. Manual-lap replay (Pure Pursuit, re-arm after latched stops): steering side agrees with
+  the human 46 -> 53 %, wrong-side frames 182 -> 120; run 7 replay: lost frames 40 -> 102.
+  Pink closed loop: no change (first failure is KI-51, before the U-turns). Held-out 50
+  (`benchmark.py --det-param`): clean 92 -> 84 % -> NOT in any profile.
+
+## KI-51 · 2026-12-23 · Open — Corner commit cuts the first right turn (pink sim)
+- Every pink-sim run (10/10, both detectors) first leaves the road at the 90 deg right turn
+  (s 0.55-0.90, median radius 0.15 m, min 0.067 m), on the INSIDE: the corner/commit mode steers
+  at full lock (rear radius ~0.07-0.09 m) from s ~0.60, the car cuts the corner and a body corner
+  goes 65-211 mm past the inner edge for 3-8 s (`sim_run` now prints these excursions).
+- Not "slightly over the line" (owner: a brief touch that returns to the lane is acceptable in the
+  race): these are real departures. Cause is control (full-lock commit for a moderate-radius turn),
+  not perception.

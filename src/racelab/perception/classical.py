@@ -57,6 +57,16 @@ class DetectorParams:
     # mid-range lines traced in the full-resolution image (D-044): the edge lines and the
     # dashed centre line are followed beyond the near-range scan, so a curve at medium range
     # bends the path and gives a turn cue (kind "line") instead of looking straight
+    # KI-50 (opt-in): keep edge lines as walls on mats whose margin has the road colour.
+    # Cells clearly darker than the learned road (relative to its own brightness and spread, no
+    # fixed colour) are not road within ``line_wall_max_z_m``; enclosed non-road pieces longer than
+    # ``fill_max_len_m`` that start in that range are lines, not dashes, and are not filled.
+    line_walls: bool = False
+    line_dark_k: float = 3.0            # darker than road L mean by k * road L std ...
+    line_dark_min_dl: float = 12.0      # ... and by at least this many L units (OpenCV 0-255)
+    line_wall_max_z_m: float = 0.35     # beyond this the BEV smears lines radially
+    fill_max_len_m: float = 0.05        # dash length 0.03 m on the mats seen so far
+    region_max_z_m: float = 0.0         # > 0: no road beyond this distance (smeared lines leak)
     line_trace: bool = False
     trace_turn_deg: float = 45.0
     trace_single_max_m: float = 0.2297
@@ -277,6 +287,12 @@ class ClassicalLaneDetector:
             d2[valid] = self._maha(lab[valid], self._mu, self._cov)
             colour = (d2 < p.maha_threshold).astype(np.uint8)
         mask = colour if nn_bev is None else self._fuse_masks(colour, seed_ok, nn_bev)
+        if p.line_walls and self._mu is not None and mask is not None:
+            sl = float(np.sqrt(max(self._cov[0, 0], 1e-6)))
+            thr = float(self._mu[0]) - max(p.line_dark_k * sl, p.line_dark_min_dl)
+            near = (self.zs <= p.line_wall_max_z_m)[:, None]
+            mask = mask.copy()
+            mask[valid & near & (lab[..., 0] < thr)] = 0
         if nn_bev is not None:
             seed_ok = True       # the colour seed is only a helper when a network is used
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -292,8 +308,14 @@ class ClassicalLaneDetector:
             dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((kb | 1, 1), np.uint8))
             mask = (mask & (1 - dark)).astype(np.uint8)
         holes = mask.copy()
-        mask = _fill_enclosed(mask, valid)
+        if p.line_walls:
+            mask = _fill_enclosed(mask, valid, max_len=int(round(p.fill_max_len_m / p.cell_m)),
+                                  near_rows=int(np.searchsorted(self.zs, p.line_wall_max_z_m)))
+        else:
+            mask = _fill_enclosed(mask, valid)
         mask &= valid.astype(np.uint8)
+        if p.region_max_z_m > 0:
+            mask[self.zs > p.region_max_z_m, :] = 0
         dashes = self._find_dashes_image(small_raw) if (p.dash_weight > 0 and self._mu is not None) else []
         if p.seed_component or (p.seed_component_auto_frames > 0
                                 and self._dash_frames >= p.seed_component_auto_frames):
@@ -1028,8 +1050,13 @@ def _seed_component(mask: np.ndarray, zi0: int, zi1: int, xi0: int, xi1: int) ->
     return np.isin(lab, keep).astype(np.uint8)
 
 
-def _fill_enclosed(mask: np.ndarray, valid: np.ndarray) -> np.ndarray:
-    """Non-road blobs surrounded by road (not touching the grid edge or invalid area)."""
+def _fill_enclosed(mask: np.ndarray, valid: np.ndarray, max_len: int = 0,
+                   near_rows: int = 0) -> np.ndarray:
+    """Non-road blobs surrounded by road (not touching the grid edge or invalid area).
+
+    With ``max_len`` > 0, blobs whose bounding box is longer than ``max_len`` cells and that start
+    in the first ``near_rows`` rows are kept (edge-line pieces, KI-50); dashes are filled.
+    """
     inv = ((mask == 0) | ~valid).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
     nz, nx = mask.shape
@@ -1040,5 +1067,7 @@ def _fill_enclosed(mask: np.ndarray, valid: np.ndarray) -> np.ndarray:
             continue
         x, y, w, h, _a = stats[i]
         if x > 0 and y > 0 and x + w < nx and y + h < nz:
+            if max_len > 0 and max(w, h) > max_len and y < near_rows:
+                continue
             out[lab == i] = 1
     return out

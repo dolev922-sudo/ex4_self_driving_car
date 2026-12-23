@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -47,7 +48,11 @@ def main() -> None:
     ap.add_argument("--video", default=None, help="controller:seed - render one race and exit")
     ap.add_argument("--track-file", default=None,
                     help="evaluate on this Track Studio track (randomised car/latency/colours/start)")
+    ap.add_argument("--det-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a DetectorParams field for every race (as sim_run --det-param)")
     a = ap.parse_args()
+    if a.det_param:
+        os.environ["RACELAB_DET_PARAMS"] = ",".join(a.det_param)   # inherited by the workers
     out = ROOT / "recordings" / "benchmark" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     names = [n for n in a.controllers.split(",") if n]

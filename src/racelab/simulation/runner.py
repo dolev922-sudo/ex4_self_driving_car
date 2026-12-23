@@ -75,6 +75,7 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
     sup.arm(authorized=True, reason="simulation")
     writer = None
     trail, lat, speeds, t_perc, t_ctrl = [], [], [], [], []
+    excursions, exc = [], None          # body corner past the road edge: start, peak, duration (diagnostic)
     statuses: dict[str, int] = {}
     deadline_misses = 0
     last_idx = -1
@@ -123,6 +124,15 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
         trail.append((gt.x, gt.y))
         lat.append(abs(gt.lateral))
         speeds.append(gt.v)
+        over = gt.max_corner_offset - env.track.width / 2     # > 0: a body corner past the road edge
+        if over > 0:
+            if exc is None:
+                exc = [env.t, over, gt.s]
+            exc[1] = max(exc[1], over)
+        elif exc is not None:
+            excursions.append({"t": round(exc[0], 2), "s": round(exc[2], 3), "peak_mm": round(1000 * exc[1], 1),
+                               "dur_s": round(env.t - exc[0], 2)})
+            exc = None
         if stop_on_departure and env.laps.departures:
             stop_reason = "departure"
             break
@@ -148,6 +158,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
         stop_reason=stop_reason,
         extra={"controller": controller.name, "status_counts": statuses,
                "progress_m": float(env.laps.best_progress),
+               "excursions": excursions + ([{"t": round(exc[0], 2), "s": round(exc[2], 3),
+                                             "peak_mm": round(1000 * exc[1], 1), "dur_s": None}] if exc else []),
                "shortcuts": sum(1 for e in env.laps.events if e.kind == "shortcut"),
                "control_ms_median": float(1000 * np.median(t_ctrl)) if t_ctrl else 0.0,
                "control_ms_p95": float(1000 * np.percentile(t_ctrl, 95)) if t_ctrl else 0.0,

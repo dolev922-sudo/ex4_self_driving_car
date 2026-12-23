@@ -216,6 +216,10 @@ def main() -> None:
               f"stop={r.stop_reason} fps={r.sim_fps:.0f} "
               f"progress={r.extra.get('progress_m', 0):.2f}m shortcuts={r.extra.get('shortcuts', 0)} "
               f"ctrl_ms={r.extra.get('control_ms_median', 0):.2f}/{r.extra.get('control_ms_p95', 0):.2f}")
+        ex = r.extra.get("excursions", [])
+        if ex:
+            print("   excursions (s m, peak mm past the edge, s):",
+                  " ".join(f"{e['s']:.2f}/{e['peak_mm']:.0f}/{e['dur_s']}" for e in ex[:12]))
     ok = sum(1 for r in results if r["valid"] and r["laps"] >= a.laps)
     summary = {"episodes": len(results), "clean_completed": ok, "args": vars(a)}
     print(json.dumps(summary))

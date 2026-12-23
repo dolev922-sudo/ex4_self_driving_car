@@ -116,8 +116,10 @@ def main() -> None:
                         centre_line=getattr(est, "centre_line", None), road_width=est.road_width_m,
                         road_grid=getattr(est, "road_grid", None))
         tms.append(1000 * (time.perf_counter() - t0))
-        if a.rearm_on_lost and out.status == "lost" and getattr(ctrl, "arc_state", None) == "LOST" \
-                or a.rearm_on_lost and getattr(ctrl, "fsm_state", None) == "LOST" and ctrl.p.fsm:
+        latched = (getattr(ctrl, "arc_state", None) == "LOST"
+                   or (ctrl.p.fsm and getattr(ctrl, "fsm_state", None) == "LOST")
+                   or bool(getattr(ctrl, "_gave_up", False)))        # Pure Pursuit commit timeout
+        if a.rearm_on_lost and out.status == "lost" and latched:
             n_rearm += 1
             ctrl.reset()
         sent = Command(float(r["steering"]), float(r["throttle"]))
