@@ -128,6 +128,11 @@ class DetectorParams:
     dash_track: bool = False
     dash_track_min: int = 3
     dash_track_agree: float = 0.6       # |dash path - road path| at z 0.12 <= this * width
+    # dash tracker chaining (DashParams); defaults = the old behaviour
+    dash_link_dir_weight: float = 0.5   # trust the dash positions over one dash's slant (0.85)
+    dash_similar_len: float = 0.0       # linked dashes within this length factor (1.8); 0 = off
+    dash_max_bend_deg: float = 50.0
+    dash_split: bool = False            # split merged dash blobs (DashParams.split_thresholds)
     dash_min_aspect: float = 2.0        # a dash is elongated ...
     dash_max_angle_deg: float = 35.0    # ... along the road direction
     open_other_k: float = 0.35
@@ -180,7 +185,11 @@ class ClassicalLaneDetector:
         self._dtrack = None
         if p.dash_track:
             from racelab.perception.dash_tracker import DashParams, DashTracker
-            self._dtrack = DashTracker(camera, DashParams())
+            self._dtrack = DashTracker(camera, DashParams(link_dir_weight=p.dash_link_dir_weight,
+                                                          similar_len_factor=p.dash_similar_len,
+                                                          max_bend_deg=p.dash_max_bend_deg,
+                                                          split_thresholds=(1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
+                                                          if p.dash_split else ()))
         self._dash_off: float | None = None
         self._dash_t = 0
         self._dash_hits = 0

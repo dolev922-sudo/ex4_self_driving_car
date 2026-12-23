@@ -705,3 +705,14 @@ part B (mount height/pitch/roll from a floor target) and an offline replay compa
 dots to ~1 mm). Road width on pink-mat races: lens + pose 119–134 mm vs current 105–114 mm vs tape
 113–124 mm. Still Proposed: switching changes every metric parameter's meaning by ~+15 % on the
 mat, so it needs the offline replay comparison (and re-checked controller/sim gains) before adoption.
+
+## D-057 — Dash tracker: split merged dashes, chain by dash positions — **PROPOSED, opt-in** (2026-12-23)
+**Problem (new track, runs 20261223_172348 / _173131):** far dashes merge into one long dark blob in the
+image and were rejected as too long to be a dash; one slanted hand-drawn dash bent the chain.
+**Change (DashParams / DetectorParams, defaults = old behaviour):** `split_thresholds` / `dash_split`
+(re-threshold a long thin blob at 1.25–4× min_contrast, keep the first split with ≥ 2 dashes);
+`link_dir_weight` / `dash_link_dir_weight` (0.85: next-link direction from the dash positions, not
+one dash's slant); `similar_len_factor` / `dash_similar_len` (length filter, best left 0);
+`dash_max_bend_deg` exposed.
+**Measured (recorded frames, 340):** chain ≥ 3 dashes in 113 → 230 frames (split + similar 0 + bend
+40). Not yet tested in a live run; not tested on the held-out benchmark.

@@ -55,6 +55,18 @@ class DashParams:
     extend_m: float = 0.06124
     turn_deg: float = 45.0
     min_chain: int = 2                   # dashes needed for a path
+    # chain direction: weight of the last link vs the new dash's own axis (0.5 = old behaviour).
+    # Hand-drawn dashes can be slanted while the road goes straight (owner, 2026-12-23), so the
+    # positions of the dashes are a better guide than the slant of one dash.
+    link_dir_weight: float = 0.5
+    # a linked dash must look like the chain's dashes: length within this factor of the median
+    # length so far (0 = off). Fragments of an edge line differ in length.
+    similar_len_factor: float = 0.0
+    # split a long, thin dark blob into dashes: in the image the gaps between far dashes close up
+    # and the whole dashed line becomes one blob that is too long to be a dash (new track
+    # 2026-12-23). Re-threshold the blob's contrast at these multiples of min_contrast and keep
+    # the first split that gives >= 2 valid dashes. Empty = off.
+    split_thresholds: tuple = ()
 
 
 @dataclass
@@ -114,12 +126,9 @@ class DashTracker:
         has_strong = np.zeros(n, bool)
         has_strong[np.unique(lab[strong])] = True
         out: list[Dash] = []
-        for i in range(1, n):
-            area = int(st[i, cv2.CC_STAT_AREA])
-            if not has_strong[i] or area < p.min_px or area > p.max_px:
-                continue
-            x0, y0, bw, bh = (int(v) for v in st[i, :4])
-            ys, xs = np.nonzero(lab[y0:y0 + bh, x0:x0 + bw] == i)
+
+        def measure(ys, xs, y0, x0):
+            """Pixels (relative to y0/x0 in the work strip) -> (Dash or None, reason, length, width)."""
             if len(xs) > 300:
                 sel = np.linspace(0, len(xs) - 1, 300).astype(int)
                 xs, ys = xs[sel], ys[sel]
@@ -128,22 +137,53 @@ class DashTracker:
             gx, gz = self.cam.image_to_ground(u, v, W, H)
             ok = np.isfinite(gx) & np.isfinite(gz)
             if ok.sum() < 3:
-                continue
+                return None, "ground", 0.0, 0.0
             gx, gz = gx[ok], gz[ok]
             cx, cz = float(gx.mean()), float(gz.mean())
             if not (p.z_range[0] <= cz <= p.z_range[1]):
-                continue
+                return None, "z", 0.0, 0.0
             P = np.stack([gx - cx, gz - cz], 1)
             ev, evec = np.linalg.eigh(np.cov(P.T) + 1e-12 * np.eye(2))
             length, width = 4 * math.sqrt(max(ev[1], 0)), 4 * math.sqrt(max(ev[0], 0))
-            if not (p.len_m[0] <= length <= p.len_m[1]) or width > p.max_width_m:
-                continue
-            if length < p.min_aspect * max(width, 1e-4):
-                continue
+            if width > p.max_width_m:
+                return None, "wide", length, width
+            if length > p.len_m[1]:
+                return None, "long", length, width
+            if length < p.len_m[0] or length < p.min_aspect * max(width, 1e-4):
+                return None, "short", length, width
             ax, az = float(evec[0, 1]), float(evec[1, 1])
             if az < 0:
                 ax, az = -ax, -az
-            out.append(Dash(cx, cz, ax, az, length, width))
+            return Dash(cx, cz, ax, az, length, width), "ok", length, width
+
+        for i in range(1, n):
+            area = int(st[i, cv2.CC_STAT_AREA])
+            if not has_strong[i] or area < p.min_px or area > p.max_px:
+                continue
+            x0, y0, bw, bh = (int(v) for v in st[i, :4])
+            blob = lab[y0:y0 + bh, x0:x0 + bw] == i
+            ys, xs = np.nonzero(blob)
+            d, why, _, _ = measure(ys, xs, y0, x0)
+            if d is not None:
+                out.append(d)
+                continue
+            if why != "long" or not p.split_thresholds:
+                continue
+            cb = np.where(blob, contrast[y0:y0 + bh, x0:x0 + bw], 0)
+            for f in p.split_thresholds:
+                m = (cb >= f * p.min_contrast).astype(np.uint8)
+                n2, lab2, st2, _ = cv2.connectedComponentsWithStats(m, connectivity=4)
+                parts = []
+                for j in range(1, n2):
+                    if st2[j, cv2.CC_STAT_AREA] < p.min_px:
+                        continue
+                    yj, xj = np.nonzero(lab2 == j)
+                    dj, _, _, _ = measure(yj, xj, y0, x0)
+                    if dj is not None:
+                        parts.append(dj)
+                if len(parts) >= 2:
+                    out.extend(parts)
+                    break
         return out
 
     # ------------------------------------------------------------------ chain
@@ -187,6 +227,10 @@ class DashTracker:
                     continue
                 if abs(ux * d.ax + uz * d.az) < cos_axis:
                     continue
+                if p.similar_len_factor > 0:
+                    med = float(np.median([c.length for c in chain]))
+                    if not (med / p.similar_len_factor <= d.length <= med * p.similar_len_factor):
+                        continue
                 c = L * (2.0 - cb)
                 if c < bcost:
                     best, bcost, bu = d, c, (ux, uz)
@@ -195,7 +239,8 @@ class DashTracker:
             ax, az = best.ax, best.az
             if ax * bu[0] + az * bu[1] < 0:
                 ax, az = -ax, -az
-            dx, dz = 0.5 * bu[0] + 0.5 * ax, 0.5 * bu[1] + 0.5 * az
+            wl = p.link_dir_weight
+            dx, dz = wl * bu[0] + (1 - wl) * ax, wl * bu[1] + (1 - wl) * az
             n = math.hypot(dx, dz)
             dx, dz = dx / n, dz / n
             chain.append(best)

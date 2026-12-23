@@ -1,5 +1,29 @@
 # Project Status
 
+## ▶ Handoff — start here (2026-12-23, end of a long local session)
+**Goal now:** one valid autonomous physical lap on the owner's **new, easier track** (pink mat, black
+edge lines, black dashed centre line, pink margin outside the lines, road ~21 cm in model units).
+**Last live command (best so far, all options opt-in, defaults unchanged):**
+```
+echo CAR | .venv\Scripts\python.exe -u scripts/live_server.py --car --i-confirm-safe-environment --profile configs/profiles/pink_v2.json --det-param line_walls=1 --det-param region_max_z_m=0.30 --det-param dash_track=1 --det-param dash_link_dir_weight=0.85 --det-param dash_similar_len=0 --det-param dash_max_bend_deg=40 --det-param dash_split=1
+```
+**Runs on the new track (recordings/races/):**
+- `20261223_172348_car` (defaults): 2.5 s. Road region leaked past the right edge line (pink margin
+  = road colour, KI-50) → centre biased right → off the mat.
+- `20261223_173131_car` (line walls + dash track, chain weight 0.85 / similar 1.8 / bend 30): 11.5 s,
+  straight + first right turn OK; in a left bend (~6–7 s) the path jumped to a far part of the track,
+  the car crossed out and drove on the outer pink margin, then off the mat.
+**Found after run 2 (D-057, not yet tested live):** the dash tracker missed most dashes because far
+dashes merge into one long blob in the image (rejected as "too long"). `dash_split=1` re-thresholds
+such blobs into dashes; with `dash_similar_len=0`, `dash_max_bend_deg=40` the chain is found in
+230/340 recorded frames (was 113/340). **Next:** live run 3 with the command above; then analyse the
+left-bend jump (path takes a far road segment) frame by frame.
+**Open decisions:** D-056 calibrated lens + pose (Proposed; needs a replay comparison before adoption).
+**Helper scripts** (scratch, not in the repo): an arm/watch/disarm script and an MJPEG frame grabber;
+re-create if needed (arm = POST /api/arm {"confirm": true}; status = GET /api/status; disarm = POST
+/api/disarm; frames = GET /video.mjpg). Safety rules in CLAUDE.md still apply (no car movement
+without the owner's go-ahead; "עצור" = POST /api/estop).
+
 | Milestone | State | Date |
 |---|---|---|
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
