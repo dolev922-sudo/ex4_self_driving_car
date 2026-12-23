@@ -65,5 +65,10 @@ Lexicographic over held-out suite: (1) zero safety violations, (2) lane-retentio
    FPS) → speed map, dead-zone, acceleration.
 6. Camera: checkerboard (printed) → intrinsics/distortion (fisheye model); mount
    pose from a known floor pattern.
+   Status 2026-12-23: intrinsics done (laptop-screen checkerboard, D-056); mount pose = part B.
+   Future option: active-target calibration on the laptop screen laid flat (the screen shows
+   lines/dots at known positions; the tool detects them and solves the pose) as a "recalibrate in
+   one click" tool — only if the laptop opens to 180° and the patterns stay visible at the
+   camera's grazing angle; risk: wheel pressure on the LCD.
 7. Latency: glass-to-glass tool; actuator latency via screen flash + wheel in same
    phone slow-motion video.

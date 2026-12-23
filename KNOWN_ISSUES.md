@@ -132,6 +132,11 @@ See `PROJECT_STATUS.md §Questions`.
   (lens height 32 mm → ~21 mm effective, or an equivalent FOV/pitch correction). Every
   metric parameter of the detector, the controllers, the generator and the benchmark was
   tuned at the old scale; fixing it means re-tuning and re-running the benchmark (M9).
+- Update 2026-12-23 (lens calibrated, D-056): the calibrated fisheye lens gives ground distances within
+  0.5–5.5 % of the current model on the centre column (same horizon and 0.032 m height). **The lens is
+  ruled out as the main cause** of a ~0.65 scale factor. Remaining candidates: the mount pitch/true
+  horizon on this car, the road-width reference, or the class-mat videos coming from a different
+  camera/pose/recording path. Next: part B (extrinsics on the pink board), then re-check road widths.
 - The car in the owner's videos may have had stronger steering than the owner's car, so
   the hairpins are not proof that the owner's car can make them.
 - Fixed 2026-12-21 (D-031): effective camera height 0.0209 m, all metric parameters rescaled,
@@ -165,7 +170,11 @@ See `PROJECT_STATUS.md §Questions`.
   that drives on the floor, then set `throttle_dead_zone` in the controller model and the
   sim from it. The profile maps normalized 1.0 to raw 138 (instructor forward 0x8A).
 
-## KI-39 · 2026-12-21 · Open (constraint) — No internet while the laptop is on the car Wi-Fi
+## KI-39 · 2026-12-21 · Resolved 2026-12-23 — No internet while the laptop is on the car Wi-Fi
+- **Update 2026-12-23:** the laptop now has internet (cable) while it is on the car Wi-Fi, so
+  hardware sessions can be run with Claude live; tests no longer have to be offline one-command
+  scripts. Unchanged: no car movement without the owner's explicit approval. Pause OneDrive during
+  recordings and races. To do once: re-measure glass-to-glass latency with internet connected.
 - The car's Wi-Fi gives no internet, and the owner has no USB tethering, Ethernet or second
   Wi-Fi adapter. Claude cannot help live during any hardware session.
 - Rule: every hardware test is a script that runs on its own (no Claude), is started with a

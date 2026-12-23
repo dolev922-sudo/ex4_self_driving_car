@@ -1,0 +1,60 @@
+{
+  "schema_version": 1,
+  "name": "xk6401_intrinsics",
+  "model": "fisheye_kb",
+  "status": "VERIFIED (measured; this car and camera mount)",
+  "date": "2026-12-23",
+  "source": "recordings/calib/intrinsics_20261223_162626",
+  "image_size": [
+    1280,
+    720
+  ],
+  "K": [
+    [
+      575.6791,
+      0.0,
+      622.5427
+    ],
+    [
+      0.0,
+      575.3313,
+      357.2956
+    ],
+    [
+      0.0,
+      0.0,
+      1.0
+    ]
+  ],
+  "D": [
+    0.158017,
+    0.038044,
+    -0.149624,
+    0.096612
+  ],
+  "rms_px": 0.4939,
+  "n_views": 70,
+  "n_frames": 113,
+  "board_inner_corners": [
+    9,
+    6
+  ],
+  "square_mm": 26.8,
+  "fov_deg": {
+    "horizontal": 112.04,
+    "vertical": 67.86,
+    "diagonal": 123.91
+  },
+  "half_sample_std": {
+    "fx": 12.9,
+    "cx": 1.03,
+    "cy": 1.86,
+    "hfov_deg": 1.43,
+    "vfov_deg": 1.13
+  },
+  "flags": "CALIB_RECOMPUTE_EXTRINSIC | CALIB_FIX_SKEW; views > 3x median error dropped",
+  "compare_rms_px": {
+    "pinhole_k1k3": 0.4566,
+    "rational": 0.4553
+  }
+}

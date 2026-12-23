@@ -686,3 +686,17 @@ speed up to 200° of yaw or 4 s, then latched stop (no auto-resume). Lane-mode s
 | manual-lap replay, side agreement | 46 % | 9 % |
 **Decision:** kept as opt-in for further work; not adopted (worse on held-out and on real frames).
 Not tested on the car.
+
+## D-056 — Calibrated fisheye lens model (intrinsics 2026-12-23) — **PROPOSED, opt-in** (2026-12-23)
+**Data:** laptop-screen checkerboard (9×6 inner corners, 26.8 mm squares), 113 live-stream frames
+(1280×720), `recordings/calib/intrinsics_20261223_162626/`; recorder `scripts/record_calib.py`
+(video only); fit `scripts/calibrate_intrinsics.py` → `configs/camera/xk6401_intrinsics_20261223.json`.
+**Result:** fisheye (Kannala-Brandt), RMS 0.49–0.59 px, fx ≈ 576–581 px, HFOV ≈ 112°, VFOV ≈ 68°
+(cloud and local fits agree within ~1 % in ground distance; see HARDWARE_FACTS §3).
+**Implementation:** `CameraModel(model="fisheye_kb", K, D, calib_size)`; `CameraModel.with_fisheye(file)`
+keeps the pose and swaps the lens; a camera JSON may name `intrinsics_file`. Tests
+`tests/test_camera_fisheye.py` (round trip, exact match with `cv2.fisheye.projectPoints`).
+**Finding:** vs the current equidistant-120° model the ground scale changes by only 0.5–5.5 % →
+not the cause of KI-36.
+**Decision (proposed):** keep "equidistant" as the default. Switch to the calibrated lens only after
+part B (mount height/pitch/roll from a floor target) and an offline replay comparison on recorded races.
