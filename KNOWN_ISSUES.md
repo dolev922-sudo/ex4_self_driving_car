@@ -137,6 +137,12 @@ See `PROJECT_STATUS.md §Questions`.
   ruled out as the main cause** of a ~0.65 scale factor. Remaining candidates: the mount pitch/true
   horizon on this car, the road-width reference, or the class-mat videos coming from a different
   camera/pose/recording path. Next: part B (extrinsics on the pink board), then re-check road widths.
+- Update 2026-12-23 (part B done): measured pose h 29.6 mm, pitch 5.5°, horizon 0.573 H (checked by the
+  owner's distance dots to ~1 mm). On the pink-mat races the road reads 119–134 mm with lens + pose vs
+  tape 113–124 mm (current model: 105–114 mm). **The pink mat has no 0.65 scale problem with either
+  model**; the factor exists only for the class-mat videos (KI-46), so those videos most likely came
+  from a different camera, mount or recording path. The ±8 % residual on the pink mat is open (pitch
+  while driving, what the detector's width spans vs the tape's edge-to-edge).
 - The car in the owner's videos may have had stronger steering than the owner's car, so
   the hairpins are not proof that the owner's car can make them.
 - Fixed 2026-12-21 (D-031): effective camera height 0.0209 m, all metric parameters rescaled,

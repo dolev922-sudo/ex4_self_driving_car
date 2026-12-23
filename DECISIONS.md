@@ -700,3 +700,8 @@ keeps the pose and swaps the lens; a camera JSON may name `intrinsics_file`. Tes
 not the cause of KI-36.
 **Decision (proposed):** keep "equidistant" as the default. Switch to the calibrated lens only after
 part B (mount height/pitch/roll from a floor target) and an offline replay comparison on recorded races.
+**Update 2026-12-23 (part B):** mount pose measured on the pink board (h 29.6 mm, pitch up 5.5°, roll
+−0.45°, horizon 0.573 H; `configs/camera/xk6401_pose_20261223.json`, validated by the owner's distance
+dots to ~1 mm). Road width on pink-mat races: lens + pose 119–134 mm vs current 105–114 mm vs tape
+113–124 mm. Still Proposed: switching changes every metric parameter's meaning by ~+15 % on the
+mat, so it needs the offline replay comparison (and re-checked controller/sim gains) before adoption.
