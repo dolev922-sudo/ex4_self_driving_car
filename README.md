@@ -18,7 +18,7 @@ One full lap in **7.9 s** on the pink mat, driven by the car itself in Smart Tur
 - **6 laps in 60 s, no human help and no safety stop:** 9.2, 8.9, 8.2, 8.1, 7.9 and 7.9 s. The car learns the track in the first two laps, then speeds up.
 - About 16 m driven (estimated from the video). The lane was detected in 99.6 % of the frames.
 - Yellow: the detected centre line. Wheel: 50 % is straight, above 50 % is right. Speed: throttle, 0-100 %.
-- Race `20261227_192905_car`, data for every frame: [best_race.csv](docs/media/best_race.csv). Lap times are taken from the video (about ±0.3 s).
+- Race `20261227_192905_car`, data for every frame: [CSV](docs/media/races/20261227_192905.csv). Lap times are taken from the video (about ±0.3 s).
 
 ## Result
 The car drives full autonomous laps on three real tracks, all well under 60 s:
@@ -30,6 +30,15 @@ The car drives full autonomous laps on three real tracks, all well under 60 s:
 | Pink mat with two U-turns | ~37 s from standing start | 1 (not reliable yet) |
 
 How this was measured, its limits and what failed: **[docs/REPORT.md](docs/REPORT.md)**.
+
+## Simulator and real car
+The same program reads both: left a frame from the car on the class mat, right our simulator.
+
+![Real car video and simulator with the detected lane centre in yellow](docs/media/real_vs_sim.jpg)
+
+## Race recordings
+CSV files (`time,frame,wheel,speed`, one row per video frame): [docs/media/races](docs/media/races).
+The original and overlay videos are too large for Git and are handed in separately.
 
 ## Scope
 In scope:
@@ -49,6 +58,18 @@ py -3.13 -m venv .venv
 .venv\Scripts\python.exe scripts/live_server.py --sim
 ```
 Open http://127.0.0.1:8000 and press Start. No car is needed.
+
+## On a phone
+<img src="docs/media/phone_app.jpg" width="260" alt="The web app on a phone: video, wheel and speed, E-STOP, Start and Stop">
+
+Connect the phone to the same network as the laptop and start with:
+```powershell
+.venv\Scripts\python.exe scripts/live_server.py --sim --host 0.0.0.0
+```
+Open the address printed in the terminal (it contains an access code) in the phone's browser; replace `<laptop-ip>` with the
+laptop's IPv4 address (run `ipconfig`). Nothing to install.
+With the real car the laptop is on the car's Wi-Fi, so it needs a second connection (for example a cable) to the phone's network;
+this combination was not tested. The laptop's own browser always works.
 
 ## Driving the real car
 Connect the laptop to the car's Wi-Fi, put the car on the track between the lines, keep the area clear, then:
