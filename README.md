@@ -10,6 +10,16 @@ that drives the car around a printed track, completing as many valid laps as pos
 one complete lap in under 60 s. The track may change, so the system must generalise to
 unseen track shapes, colours and markings.
 
+## Our best run
+One full lap in **7.9 s** on the pink mat, driven by the car itself in Smart Turbo mode, seen from its own camera in real time:
+
+![One autonomous lap from the car's camera: the yellow line is the detected centre of the lane](docs/media/best_lap.gif)
+
+- **6 laps in 60 s, no human help and no safety stop:** 9.2, 8.9, 8.2, 8.1, 7.9 and 7.9 s. The car learns the track in the first two laps, then speeds up.
+- About 16 m driven (estimated from the video). The lane was detected in 99.6 % of the frames.
+- Yellow: the detected centre line. Wheel: 50 % is straight, above 50 % is right. Speed: throttle, 0-100 %.
+- Race `20261227_192905_car`, data for every frame: [best_race.csv](docs/media/best_race.csv). Lap times are taken from the video (about ±0.3 s).
+
 ## Result
 The car drives full autonomous laps on three real tracks, all well under 60 s:
 
