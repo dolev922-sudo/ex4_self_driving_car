@@ -20,3 +20,14 @@ def test_centre_outside_locks_is_rejected(bad):
     base = ActuatorProfile.load(ROOT / "configs/vehicles/xk6401_provisional.json")
     with pytest.raises(ValueError):
         with_steering_center(base, bad)
+
+
+def test_left_lock_can_be_moved_alone():
+    from racelab.live.plants import with_steering_left
+    base = with_steering_center(ActuatorProfile.load(ROOT / "configs/vehicles/xk6401_provisional.json"), 108)
+    p = with_steering_left(base, 56)
+    assert (p.steering_raw(-1.0), p.steering_raw(0.0), p.steering_raw(1.0)) == (56, 108, base.steering_raw(1.0))
+    assert all(p.steering_raw(s) == base.steering_raw(s) for s in (-0.9, -0.5, -0.1, 0.4))
+    for bad in (0, 47, 108, 150):
+        with pytest.raises(ValueError):
+            with_steering_left(base, bad)

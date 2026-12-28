@@ -1,0 +1,37 @@
+{
+  "name": "pink_v1",
+  "version": 1,
+  "notes": "Pink office mat setup of 2026-12-22 in SI (recovery R1). One file for the real car and the simulator. Values are PROVISIONAL unless marked; see docs/HARDWARE_FACTS.md.",
+  "camera": "configs/camera/xk6401_provisional.json",
+  "car": {
+    "steering_center_raw": 108,
+    "throttle_raw_max": 170,
+    "status": "centre 108 drives straight (manual laps 2026-12-22); raw 170 = normalized 1.0"
+  },
+  "vehicle": {
+    "wheelbase": 0.0416, "length": 0.0656, "width": 0.0316, "rear_overhang": 0.012,
+    "steer_full_left_deg": 18.0, "steer_full_right_deg": 27.0, "steer_offset_deg": 0.0,
+    "v_max": 1.54, "throttle_dead_zone": 0.40, "throttle_dead_zone_lock": 0.47,
+    "understeer": 30.0, "actuator_latency": 0.03,
+    "status": {
+      "geometry": "VERIFIED-USER",
+      "steer_full_right_deg": "PROVISIONAL: overhead arcs R_rear 0.07-0.09 m; U-turn yaw rate fits",
+      "steer_full_left_deg": "UNKNOWN between ~12 (overhead arcs) and ~18 (yaw-rate ratio), KI-43",
+      "v_max/dead zones": "PROVISIONAL: ~0.18 m/s at 0.47 straight; stall at 0.46 at lock, moves at 0.5",
+      "understeer": "PROVISIONAL"
+    }
+  },
+  "latency": {"video_s": 0.15, "status": "g2g median 0.148 s (PyAV, 2026-12-17), Live page closed"},
+  "safety": {"max_throttle": 0.5},
+  "perception": {
+    "auto_width": true,
+    "road_width_m": null,
+    "params": {"seed_inlier_update": 1, "seed_component": 1, "line_trace": 1}
+  },
+  "controller": {
+    "name": "pure_pursuit",
+    "params": {"corner_entry_mps": 0.092, "corner_speed_mps": 0.12, "turn_lookahead_m": 0.276,
+               "chain_trigger_m": 0.184, "hint_hold_s": 0.15, "commit_enable": 1},
+    "gains": {}
+  }
+}

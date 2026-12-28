@@ -1,0 +1,8 @@
+{
+  "name": "arc",
+  "params": {
+    "v_cap_mps": 0.42
+  },
+  "gains": {},
+  "status": "PROPOSED (D-054): opt-in arc-selection controller under evaluation; defaults, not tuned"
+}

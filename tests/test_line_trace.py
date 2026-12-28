@@ -7,7 +7,8 @@ from racelab.perception.camera import CameraModel
 from racelab.perception.line_trace import TraceParams, trace_mid_range, walk_line
 
 W, H = 1280, 720
-WIDTH = 0.07
+K = 0.032 / 0.0209               # geometry drawn in SI for the measured camera height (R1)
+WIDTH = 0.07 * K
 PINK = (150, 110, 220)          # BGR
 
 
@@ -16,9 +17,9 @@ def cam():
     return CameraModel.load("configs/camera/xk6401_provisional.json")
 
 
-def road_centre(turn: int, z_bend: float = 0.13, radius: float = 0.12, n: int = 400):
+def road_centre(turn: int, z_bend: float = 0.13 * K, radius: float = 0.12 * K, n: int = 400):
     """Centre line: straight to z_bend, then an arc of `radius` to the right (+1) / left (-1)."""
-    s = np.linspace(0, 0.6, n)
+    s = np.linspace(0, 0.6 * K, n)
     x, z = np.zeros(n), s.copy()
     if turn:
         a = np.clip((s - z_bend) / radius, 0, np.pi / 2)
@@ -43,7 +44,7 @@ def draw(cam, img, xz, thick=4, dashed=False):
     pts = np.stack([u[ok], v[ok]], 1)
     if dashed:
         s = np.concatenate([[0], np.cumsum(np.hypot(*np.diff(xz[ok], axis=0).T))])
-        on = (s % 0.04) < 0.02
+        on = (s % (0.04 * K)) < 0.02 * K
         for i in range(len(pts) - 1):
             if on[i]:
                 cv2.line(img, tuple(np.int32(pts[i])), tuple(np.int32(pts[i + 1])), (20, 20, 20), thick)
@@ -55,8 +56,8 @@ def frame(cam, turn, with_dash=True):
     img = np.full((H, W, 3), PINK, np.uint8)
     img[: int(cam.horizon_row(H, W))] = (120, 120, 120)
     c = road_centre(turn)
-    draw(cam, img, offset(c, -WIDTH / 2 - 0.004))
-    draw(cam, img, offset(c, WIDTH / 2 + 0.004))
+    draw(cam, img, offset(c, -WIDTH / 2 - 0.004 * K))
+    draw(cam, img, offset(c, WIDTH / 2 + 0.004 * K))
     if with_dash:
         draw(cam, img, c, dashed=True)
     return img, c
@@ -64,12 +65,12 @@ def frame(cam, turn, with_dash=True):
 
 def call(cam, img, c, **kw):
     lab = cv2.cvtColor(np.full((1, 1, 3), PINK, np.uint8), cv2.COLOR_BGR2LAB)[0, 0]
-    zs = np.linspace(0.06, 0.10, 9)
+    zs = np.linspace(0.06 * K, 0.10 * K, 9)
     lefts = [(-WIDTH / 2, z) for z in zs]
     rights = [(WIDTH / 2, z) for z in zs]
     why = {}
     r = trace_mid_range(img, cam, float(lab[0]), 3.0, kw.pop("lefts", lefts), kw.pop("rights", rights),
-                        np.array([0.0, 0.10]), np.array([0.0, 1.0]), WIDTH, TraceParams(**kw), why)
+                        np.array([0.0, 0.10 * K]), np.array([0.0, 1.0]), WIDTH, TraceParams(**kw), why)
     return r, why
 
 
@@ -79,7 +80,7 @@ def test_curve_at_medium_range_gives_turn_and_bent_path(cam, turn):
     r, why = call(cam, img, c)
     assert r is not None, why
     assert r.turn is not None and r.turn[0] == turn, (r.turn, why)
-    assert 0.10 < r.turn[1] < 0.30
+    assert 0.10 * K < r.turn[1] < 0.30 * K
     # the path bends the right way and follows the true centre line
     assert np.sign(r.path[-1, 0]) == turn
     d = np.min(np.hypot(*(r.path[:, None, :] - c[None, :, :]).transpose(2, 0, 1)), axis=1)
@@ -111,8 +112,8 @@ def test_no_lines_no_trace(cam):
 def test_boundary_from_the_wrong_place_is_rejected(cam):
     # seed points far from any line: no line may be invented next to them
     img, c = frame(cam, 1, with_dash=False)
-    zs = np.linspace(0.06, 0.10, 9)
-    r, why = call(cam, img, c, lefts=[(-0.2, z) for z in zs], rights=[(0.2, z) for z in zs])
+    zs = np.linspace(0.06 * K, 0.10 * K, 9)
+    r, why = call(cam, img, c, lefts=[(-0.2 * K, z) for z in zs], rights=[(0.2 * K, z) for z in zs])
     assert r is None or "left" not in r.used and "right" not in r.used, why
 
 

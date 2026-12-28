@@ -44,32 +44,13 @@ class VehicleParams:
     })
 
 
-def xk6401_measured(model_scale: float = 0.73) -> VehicleParams:
-    """The real car on the pink mat (2026-12-22), in camera-model units (lengths x model_scale).
-
-    From the owner's manual laps (``recordings/races/20261222_213446_car``), the mat photo
-    (lap 2.78 m real) and the autonomous runs, all with ``--throttle-raw-max 170`` and steering
-    centre raw 108. PROVISIONAL: yaw rates from image shift, speeds from dash motion and lap time.
-    """
-    k = model_scale
-    return VehicleParams(
-        wheelbase=0.0416 * k, length=0.0656 * k, width=0.0316 * k, rear_overhang=0.012 * k,
-        # low-speed overhead arcs (HARDWARE_FACTS 5.1): R_rear right 7-9 cm -> ~27 deg,
-        # left 19-22 cm -> ~12 deg; the manual U-turns (~41 deg/s at lock, throttle 0.5) fit
-        steer_full_left_deg=12.0, steer_full_right_deg=27.0,
-        steer_offset_deg=0.0,                                   # centre raw 108: drives straight
-        v_max=1.06,                                             # model m/s at throttle 1 (raw 170), extrapolated
-        throttle_dead_zone=0.40,                                # moves at 0.44 on a straight (live runs)
-        throttle_dead_zone_lock=0.47,                           # stalled at 0.46 at lock once, crawls at 0.5
-        understeer=30.0 / (k * k),                              # real K ~30 s^2/m^2: right R ~8 cm slow, ~14 cm at speed
-        actuator_latency=0.03,
-        status={
-            "geometry": "VERIFIED-USER, scaled to model units",
-            "steer_full_*_deg": "PROVISIONAL: low-speed overhead arcs; U-turn yaw rate ~41 deg/s fits",
-            "v_max/dead zones": "PROVISIONAL: dash-motion speed (0.10-0.14 model m/s at 0.44-0.5), stall at 0.46 at lock",
-            "understeer": "PROVISIONAL: low-speed overhead video R vs racing-speed R",
-            "model_scale": "PROVISIONAL 0.73 (pink road 8.1 cm in the camera model vs 11.2 cm photo)",
-        })
+def xk6401_measured(left_lock_deg: float | None = None, profile: str = "configs/profiles/pink_v2.json") -> VehicleParams:
+    """The real car on the pink mat (2026-12-22), SI, from the experiment profile's vehicle section
+    (the single authority, R1-P2). ``left_lock_deg`` overrides the uncertain left lock (12-18 deg,
+    KI-43) for feasibility checks."""
+    from racelab.profile import Profile
+    over = {} if left_lock_deg is None else {"steer_full_left_deg": float(left_lock_deg)}
+    return Profile.load(profile).vehicle_params(**over)
 
 
 @dataclass

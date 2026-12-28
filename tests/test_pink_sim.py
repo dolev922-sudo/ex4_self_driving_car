@@ -22,7 +22,8 @@ def _drive(vp: VehicleParams, steer: float, thr: float, t: float = 2.0) -> float
 
 
 def test_lock_raises_the_throttle_dead_zone():
-    vp = xk6401_measured()
+    # profile v1 models the 2026-12-22 stall at full lock; v2 (manual-lap VO) found no slow-down at lock
+    vp = xk6401_measured(profile="configs/profiles/pink_v1.json")
     assert _drive(vp, 0.0, 0.43) > 0.01            # moves on a straight
     assert _drive(vp, 1.0, 0.43) == pytest.approx(0.0, abs=1e-9)   # stalls at full lock
     assert _drive(vp, 1.0, 0.5) > 0.01             # moves at lock with more throttle

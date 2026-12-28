@@ -42,7 +42,7 @@ Full rigid-body physics (suspension, collisions) is *not* essential.
 | Install complexity for "common student" (KISS) | Medium–High on Windows | Medium | High | Medium | Medium | Low | **Low** |
 | Sim-to-real suitability | Medium | Medium | High (effort) | Medium | Medium | Low for vision | High for flat tracks; limited for 3D clutter |
 
-## 3. Recommendation (requires owner approval — deviates from "PyBullet preferred")
+## 3. Decision: our own "planar-world" simulator (approved and built, M3)
 
 **Primary simulator: a custom lightweight "planar-world" simulator** in Python:
 

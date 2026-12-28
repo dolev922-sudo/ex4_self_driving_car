@@ -7,9 +7,11 @@ through the safety supervisor; faults latch and need an explicit acknowledge (SR
 
 from __future__ import annotations
 
+import math
 import threading
 import time
-from dataclasses import dataclass, field
+from collections import deque
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 import cv2
@@ -26,12 +28,54 @@ from racelab.recording.overlay import draw_overlay
 from racelab.safety.supervisor import SafetyLimits, SafetyState, SafetySupervisor
 
 MANUAL_TIMEOUT_S = 0.3   # a joystick value older than this counts as "released"
+SURFACE_REF_FRAMES = 10
+
+
+def surface_chroma(image: np.ndarray) -> np.ndarray:
+    """Median colour (Lab a, b around 0; no brightness) of the patch right in front of the car."""
+    h, w = image.shape[:2]
+    patch = image[int(0.80 * h):int(0.97 * h), int(0.25 * w):int(0.75 * w)]
+    lab = cv2.cvtColor(cv2.resize(patch, (64, 16), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
+    return np.median(lab.reshape(-1, 3)[:, 1:].astype(float), axis=0) - 128.0
+
+
+def surface_light(image: np.ndarray) -> float:
+    """Median brightness (Lab L, 0-255) of the same patch."""
+    h, w = image.shape[:2]
+    patch = image[int(0.80 * h):int(0.97 * h), int(0.25 * w):int(0.75 * w)]
+    lab = cv2.cvtColor(cv2.resize(patch, (64, 16), interpolation=cv2.INTER_AREA), cv2.COLOR_BGR2LAB)
+    return float(np.median(lab[:, :, 0]))
 
 
 @dataclass
 class SessionConfig:
     max_throttle: float = 0.3          # car default (SafetyLimits); sim may raise it
     max_frame_age_s: float = 0.5
+    # autonomous mode: latched FAULT (acknowledge + Start needed) once the path is really lost, so a
+    # car put back by hand never drives off by itself (run 20261223_174356). 0 = off.
+    lost_stop_s: float = 0.5           # controller status "lost" (it already asks for throttle 0) this long
+    blind_stop_s: float = 1.5          # no valid lane estimate this long, whatever the controller does
+    # > 0: this long instead of blind_stop_s while the controller is finishing a turn ("corner") AND
+    # the surface check below confirms the car is still on its start surface. In a U-turn the dashes
+    # came back into view just as the 1.5 s stop fired (run 20261224_141414).
+    blind_corner_stop_s: float = 0.0
+    # > 0: this long instead of blind_corner_stop_s while the floor shows that the car really keeps
+    # turning to the side it steers to. A slow car was stopped in the middle of a U-turn, still on the
+    # road (run 20261224_175653). Ends after blind_turn_max_deg, so it cannot circle.
+    blind_turning_stop_s: float = 0.0
+    blind_turn_min_deg: float = 10.0   # at least this much in the last second
+    blind_turn_max_deg: float = 120.0  # since the lane was last seen
+    seen_again_s: float = 0.3          # both timers only restart after a lane seen this long: single
+                                       # valid frames kept a car on the floor going (run 20261223_180515)
+    # latched FAULT when the surface right in front of the car stops looking like the one it started
+    # on (lifted by hand, or on the floor), this long; 0 = off. A lifted car stayed ARMED for 2.5 s
+    # because the ceiling gave a "valid" lane (run 20261223_190054). Colour is learned at each start.
+    surface_stop_s: float = 0.0
+    surface_change: float = 0.6        # chroma distance / chroma of the start surface
+    surface_min_chroma: float = 15.0   # greyer start surface: cannot tell by colour
+    # > 0: on such a grey/white start surface compare the brightness instead: changed when it falls
+    # below this fraction of the start surface (white mat on a grey floor). 0 = the check stays off there.
+    surface_light_min: float = 0.0
     video_latency_estimate_s: float = 0.15   # MEASURED g2g median ≈ 0.148 s (PyAV, 2026-12-17)
     throttle_dead_zone: float | None = None  # override of the controller model (KI-38: floor >> 0.08)
     road_width_m: float | None = None        # detector road/lane width for this mat (default 0.14, class mat)
@@ -43,9 +87,28 @@ class SessionConfig:
     record: bool = True                # per-race directory while ARMED (FR-09/FR-24)
     record_video: bool = True
     races_dir: str | None = None       # default recordings/races
+    vehicle: dict | None = None        # VehicleParams fields (profile) -> the controller model (R1-P2)
+    profile: dict | None = None        # effective experiment profile, saved with every race
+    drive_mode: str = "normal"         # chosen drive mode (see LiveSession.add_drive_modes), saved with every race
 
 
-PERCEPTION_MODES = ("classical", "hybrid", "neural")
+# Active racing pipeline (D-047, 2026-12-22): classical perception, Pure Pursuit (primary) and PID
+# (comparison). The M6 neural/hybrid detectors, the M7 learned controller and MPC stay in the
+# repository (scripts, tests) but are frozen: the live session refuses them and never loads a model.
+PERCEPTION_MODES = ("classical",)
+ACTIVE_CONTROLLERS = ("pure_pursuit", "pid")
+FROZEN = {"hybrid": "M6 perception AI", "neural": "M6 perception AI",
+          "learned": "M7 driving AI", "mpc": "MPC"}
+
+
+class FrozenFeature(RuntimeError):
+    """A frozen option (D-047) was requested on the live path."""
+
+
+def _check_not_frozen(name: str) -> None:
+    if name in FROZEN:
+        raise FrozenFeature(f"{name} ({FROZEN[name]}) is frozen until the classical system completes "
+                            "physical laps (D-047)")
 
 
 class LiveSession:
@@ -69,6 +132,8 @@ class LiveSession:
         self._plant_lock = threading.Lock()
         self._manual = (Command.stop(), -1e9)
         self.controller = self._make_controller(controller)
+        self._drive_modes: dict[str, dict] = {}
+        self.add_drive_modes({})
         self.jpeg: LatestValue[bytes] = LatestValue()
         self.telemetry: LatestValue[dict] = LatestValue()
         self._stop_evt = threading.Event()
@@ -76,6 +141,14 @@ class LiveSession:
         self._thread = threading.Thread(target=self._run, name="live-control", daemon=True)
         self.loop_hz = 0.0
         self._last_frame_wall: float | None = None
+        self._lost_t0: float | None = None
+        self._blind_t0: float | None = None
+        self._blind_turned0: float | None = None
+        self._turned: deque = deque(maxlen=90)            # (time, measured heading) of the last ~2-3 s
+        self._seen_t0: float | None = None
+        self._surf_ref: list | np.ndarray = []
+        self._light_ref: list | float = []
+        self._surf_t0: float | None = None
 
     # ------------------------------------------------------------------ setup
     def _det_params(self) -> DetectorParams:
@@ -91,15 +164,13 @@ class LiveSession:
         return dp
 
     def controller_names(self) -> list[str]:
-        """Classical controllers, plus ``learned`` when a learned spec with weights exists
-        (M7; experimental - not the default, see KI-32)."""
-        names = list(CONTROLLERS)
-        w = self.specs.get("learned", {}).get("gains", {}).get("weights")
-        if w and Path(w).is_file():
-            names.append("learned")
-        return names
+        """Active controllers only (D-047): Pure Pursuit and PID."""
+        return [n for n in ACTIVE_CONTROLLERS if n in CONTROLLERS]
 
     def _make_controller(self, name: str):
+        _check_not_frozen(name)
+        if name not in self.controller_names():
+            raise ValueError(name)
         spec = self.specs.get(name, {})
         cp = ControllerParams(**spec.get("params", {}))
         cp.video_latency_s = self.cfg.video_latency_estimate_s
@@ -107,12 +178,14 @@ class LiveSession:
             if not hasattr(cp, k) or k == "model":
                 raise ValueError(f"unknown controller parameter: {k}")
             setattr(cp, k, type(getattr(cp, k))(v))
-        cp.model = NominalModel(camera_ahead_m=self.plant.camera.camera_ahead_of_rear_axle_m)
+        ahead = self.plant.camera.camera_ahead_of_rear_axle_m
+        if self.cfg.vehicle:
+            from racelab.simulation.vehicle import VehicleParams
+            cp.model = NominalModel.from_vehicle(VehicleParams(**self.cfg.vehicle), ahead)
+        else:
+            cp.model = NominalModel(camera_ahead_m=ahead)
         if self.cfg.throttle_dead_zone is not None:
             cp.model.throttle_dead_zone = float(self.cfg.throttle_dead_zone)
-        if name == "learned":
-            from racelab.controllers.learned import LearnedController
-            return LearnedController(cp, spec["gains"]["weights"])
         from racelab.benchmark.run import GAINS
         return CONTROLLERS[name](cp, GAINS[name](**spec.get("gains", {})))
 
@@ -161,6 +234,7 @@ class LiveSession:
             self.controller.reset()
 
     def set_controller(self, name: str) -> None:
+        _check_not_frozen(name)
         if name not in self.controller_names():
             raise ValueError(name)
         if self.supervisor.state == SafetyState.ARMED:
@@ -168,25 +242,41 @@ class LiveSession:
         with self._lock:
             self.controller = self._make_controller(name)
 
+    def add_drive_modes(self, modes: dict[str, dict]) -> None:
+        """Modes to choose from besides "normal" (the start settings): name -> {"controller_overrides",
+        "max_throttle", "profile"}."""
+        normal = {k: getattr(self.cfg, k) for k in ("controller_overrides", "max_throttle", "profile")}
+        self._drive_modes = {"normal": normal, **modes}
+
+    def drive_modes(self) -> list[str]:
+        return list(self._drive_modes)
+
+    def set_drive_mode(self, name: str) -> None:
+        if name not in self._drive_modes:
+            raise ValueError(name)
+        if self.supervisor.state == SafetyState.ARMED:
+            raise RuntimeError("stop the car before switching the drive mode")
+        with self._lock:
+            old = {k: getattr(self.cfg, k) for k in self._drive_modes[name]}
+            for k, v in self._drive_modes[name].items():
+                setattr(self.cfg, k, v)
+            try:
+                self.controller = self._make_controller(self.controller.name)
+            except Exception:
+                for k, v in old.items():
+                    setattr(self.cfg, k, v)
+                raise
+            self.supervisor.limits = replace(self.supervisor.limits, max_throttle=self.cfg.max_throttle)
+            self.cfg.drive_mode = name
+
     def set_perception(self, mode: str) -> None:
-        """classical | hybrid | neural (M6; needs torch and a model in models/road_unet)."""
+        """classical only on the live path (D-047; hybrid/neural are frozen and never loaded)."""
+        _check_not_frozen(mode)
         if mode not in PERCEPTION_MODES:
             raise ValueError(mode)
         if self.supervisor.state == SafetyState.ARMED:
             raise RuntimeError("stop the car before switching perception")
-        if mode == "classical":
-            det = ClassicalLaneDetector(self.plant.camera, self._det_params())
-        else:
-            if self._segmenter is None:
-                try:
-                    from racelab.perception.neural import load_default_segmenter
-                    self._segmenter = load_default_segmenter()
-                except ImportError as e:
-                    raise RuntimeError("torch is not installed (pip install racelab[train])") from e
-                if self._segmenter is None:
-                    raise RuntimeError("no road model in models/road_unet (scripts/train_segmentation.py)")
-            from racelab.perception.neural import NeuralLaneDetector
-            det = NeuralLaneDetector(self.plant.camera, self._segmenter, self._det_params(), mode=mode)
+        det = ClassicalLaneDetector(self.plant.camera, self._det_params())
         with self._lock:
             self.detector = det
             self.perception = mode
@@ -236,7 +326,9 @@ class LiveSession:
                                 est.confidence if est.valid else 0.0, t, frame_age_s=age_est,
                                 turn_hint=getattr(est, "turn_hint", None),
                                 centre_line=getattr(est, "centre_line", None),
-                                road_width=getattr(est, "road_width_m", None))
+                                road_width=getattr(est, "road_width_m", None),
+                                road_grid=getattr(est, "road_grid", None),
+                                **(est.controller_extra() if hasattr(est, "controller_extra") else {}))
                 ctrl_ms = 1000 * (time.perf_counter() - t1)
             if mode == "manual":
                 mc, mt = manual
@@ -244,8 +336,13 @@ class LiveSession:
             else:
                 request = out.command if out is not None else Command.stop()
             frame_age = None if obs is None else t - obs.t_receive
+            self._check_path_lost(mode, est, out, t)
+            self._check_surface(mode, obs, t)
             ac = self.supervisor.process(request, frame_age_s=frame_age)
             cmd = ac.command
+            na = getattr(ctrl, "note_applied", None)
+            if na is not None:             # history = transmitted commands (R1-P3)
+                na(t, cmd)
             self._update_recorder(mode, info)
             if obs is not None and est is not None:
                 self._publish(obs, est, cmd, mode, info, perc_ms, ctrl_ms, frame_age)
@@ -256,6 +353,89 @@ class LiveSession:
                 rest = period - (time.perf_counter() - t_loop)
                 if rest > 0:
                     time.sleep(rest)
+
+    def _check_path_lost(self, mode: str, est, out, t: float) -> None:
+        """Latch a FAULT when the car drives itself and the path stays lost (no auto-resume)."""
+        if mode != "auto" or self.supervisor.state != SafetyState.ARMED:
+            self._lost_t0 = self._blind_t0 = self._seen_t0 = None
+            self._turned.clear()
+            return
+        lost = out is None or out.status == "lost"
+        blind = est is None or not est.valid
+        c = self.cfg
+        if lost or blind:
+            self._seen_t0 = None
+        elif self._seen_t0 is None:
+            self._seen_t0 = t
+        if self._seen_t0 is not None and t - self._seen_t0 >= c.seen_again_s:
+            self._lost_t0 = self._blind_t0 = None
+        if lost and self._lost_t0 is None:
+            self._lost_t0 = t
+        turned = getattr(est, "turned_rad", None)
+        if turned is None:
+            self._turned.clear()
+        else:
+            self._turned.append((t, float(turned)))
+        if blind and self._blind_t0 is None:
+            self._blind_t0 = t
+            self._blind_turned0 = turned
+        if c.lost_stop_s > 0 and lost and t - self._lost_t0 >= c.lost_stop_s:
+            self.supervisor.fault(f"path lost for {t - self._lost_t0:.1f} s")
+            return
+        limit = c.blind_stop_s
+        if out is not None and out.status in ("corner", "memory") and self._on_start_surface():
+            limit = max(limit, c.blind_corner_stop_s)
+            if c.blind_turning_stop_s > limit and self._still_turning(out, t):
+                limit = c.blind_turning_stop_s
+        if c.blind_stop_s > 0 and blind and t - self._blind_t0 >= limit:
+            self.supervisor.fault(f"no valid lane for {t - self._blind_t0:.1f} s")
+
+    def _still_turning(self, out, t: float) -> bool:
+        """The measured motion shows the car turning to the side it steers to, and not yet too far."""
+        c = self.cfg
+        cmd = getattr(out, "command", None)
+        q = [r for u, r in self._turned if t - u <= 1.0]
+        if cmd is None or cmd.steering == 0 or self._blind_turned0 is None or not self._turned or \
+                t - self._turned[0][0] < 1.0:
+            return False
+        side = 1.0 if cmd.steering > 0 else -1.0
+        return (side * (q[-1] - q[0]) >= math.radians(c.blind_turn_min_deg)
+                and abs(q[-1] - self._blind_turned0) <= math.radians(c.blind_turn_max_deg))
+
+    def _on_start_surface(self) -> bool:
+        """True only when the surface check is on, can tell (coloured mat) and sees no change."""
+        return (self.cfg.surface_stop_s > 0 and isinstance(self._surf_ref, np.ndarray)
+                and (float(np.hypot(*self._surf_ref)) >= self.cfg.surface_min_chroma
+                     or self.cfg.surface_light_min > 0) and self._surf_t0 is None)
+
+    def _check_surface(self, mode: str, obs, t: float) -> None:
+        """Latch a FAULT when the car, driving itself, is no longer on the surface it started on."""
+        c = self.cfg
+        if c.surface_stop_s <= 0 or mode != "auto" or self.supervisor.state != SafetyState.ARMED:
+            self._surf_ref, self._light_ref, self._surf_t0 = [], [], None
+            return
+        if obs is None or obs.image is None:
+            return
+        ab = surface_chroma(obs.image)
+        if isinstance(self._surf_ref, list):
+            self._surf_ref.append(ab)
+            self._light_ref.append(surface_light(obs.image))
+            if len(self._surf_ref) >= SURFACE_REF_FRAMES:
+                self._surf_ref = np.median(self._surf_ref, axis=0)
+                self._light_ref = float(np.median(self._light_ref))
+            return
+        chroma = float(np.hypot(*self._surf_ref))
+        if chroma >= c.surface_min_chroma:
+            changed = float(np.hypot(*(ab - self._surf_ref))) > c.surface_change * chroma
+        else:
+            changed = c.surface_light_min > 0 and surface_light(obs.image) < c.surface_light_min * self._light_ref
+        if not changed:
+            self._surf_t0 = None
+            return
+        if self._surf_t0 is None:
+            self._surf_t0 = t
+        elif t - self._surf_t0 >= c.surface_stop_s:
+            self.supervisor.fault(f"not on the start surface for {t - self._surf_t0:.1f} s (lifted or off the mat)")
 
     # ------------------------------------------------------------------ recording
     def _update_recorder(self, mode: str, info: dict) -> None:
@@ -294,7 +474,8 @@ class LiveSession:
             "valid": bool(est.valid), "frame_index": obs.index,
             "frame_age_ms": None if frame_age is None else round(1000 * frame_age, 1),
             "perception_ms": round(perc_ms, 2), "control_ms": round(ctrl_ms, 2),
-            "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle,
+            "loop_hz": round(self.loop_hz, 1), "max_throttle": self.cfg.max_throttle, "drive_mode": self.cfg.drive_mode,
+            "track_state": self.controller.track_state() if hasattr(self.controller, "track_state") else None,
             "perception": self.perception, "recording": None if self.recorder is None else self.recorder.dir.name,
             "last_race": self.last_race, **info,
             **self._width_telemetry(est),

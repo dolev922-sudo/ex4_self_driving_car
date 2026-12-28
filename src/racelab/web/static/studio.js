@@ -138,8 +138,8 @@ function pointAt(s) {
 }
 
 function renderChecks() {
-  const f = geo.feasibility, ul = $("checks");
-  ul.innerHTML = "";
+  const f = geo.feasibility, ul = $("checks"), okList = $("checks-ok");
+  ul.innerHTML = okList.innerHTML = "";
   for (const c of f.checks) {
     const li = document.createElement("li");
     li.className = c.ok ? "ok" : c.severity;
@@ -149,8 +149,9 @@ function renderChecks() {
       li.title = "show on the FPV preview";
       li.onclick = () => { $("fpv-pos").value = c.where[0] / geo.length; draw(); scheduleFpv(); };
     }
-    ul.appendChild(li);
+    (c.ok ? okList : ul).appendChild(li);
   }
+  $("passed-n").textContent = `${okList.children.length} checks passed`;
   const p = $("feas");
   p.textContent = f.ok ? (f.n_warnings ? `feasible · ${f.n_warnings} warning(s)` : "feasible") : `${f.n_errors} error(s)`;
   p.className = "pill " + (f.ok ? (f.n_warnings ? "warnp" : "ok") : "bad");

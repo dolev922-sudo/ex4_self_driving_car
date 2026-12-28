@@ -132,6 +132,17 @@ See `PROJECT_STATUS.md §Questions`.
   (lens height 32 mm → ~21 mm effective, or an equivalent FOV/pitch correction). Every
   metric parameter of the detector, the controllers, the generator and the benchmark was
   tuned at the old scale; fixing it means re-tuning and re-running the benchmark (M9).
+- Update 2026-12-23 (lens calibrated, D-056): the calibrated fisheye lens gives ground distances within
+  0.5–5.5 % of the current model on the centre column (same horizon and 0.032 m height). **The lens is
+  ruled out as the main cause** of a ~0.65 scale factor. Remaining candidates: the mount pitch/true
+  horizon on this car, the road-width reference, or the class-mat videos coming from a different
+  camera/pose/recording path. Next: part B (extrinsics on the pink board), then re-check road widths.
+- Update 2026-12-23 (part B done): measured pose h 29.6 mm, pitch 5.5°, horizon 0.573 H (checked by the
+  owner's distance dots to ~1 mm). On the pink-mat races the road reads 119–134 mm with lens + pose vs
+  tape 113–124 mm (current model: 105–114 mm). **The pink mat has no 0.65 scale problem with either
+  model**; the factor exists only for the class-mat videos (KI-46), so those videos most likely came
+  from a different camera, mount or recording path. The ±8 % residual on the pink mat is open (pitch
+  while driving, what the detector's width spans vs the tape's edge-to-edge).
 - The car in the owner's videos may have had stronger steering than the owner's car, so
   the hairpins are not proof that the owner's car can make them.
 - Fixed 2026-12-21 (D-031): effective camera height 0.0209 m, all metric parameters rescaled,
@@ -165,7 +176,11 @@ See `PROJECT_STATUS.md §Questions`.
   that drives on the floor, then set `throttle_dead_zone` in the controller model and the
   sim from it. The profile maps normalized 1.0 to raw 138 (instructor forward 0x8A).
 
-## KI-39 · 2026-12-21 · Open (constraint) — No internet while the laptop is on the car Wi-Fi
+## KI-39 · 2026-12-21 · Resolved 2026-12-23 — No internet while the laptop is on the car Wi-Fi
+- **Update 2026-12-23:** the laptop now has internet (cable) while it is on the car Wi-Fi, so
+  hardware sessions can be run with Claude live; tests no longer have to be offline one-command
+  scripts. Unchanged: no car movement without the owner's explicit approval. Pause OneDrive during
+  recordings and races. To do once: re-measure glass-to-glass latency with internet connected.
 - The car's Wi-Fi gives no internet, and the owner has no USB tethering, Ethernet or second
   Wi-Fi adapter. Claude cannot help live during any hardware session.
 - Rule: every hardware test is a script that runs on its own (no Claude), is started with a
@@ -238,7 +253,7 @@ See `PROJECT_STATUS.md §Questions`.
 - Owner check: mechanical steering trim / servo horn position (hypothesis H-STEER-1).
 
 
-## KI-44 · 2026-12-22 · Open — Camera model reads ~0.73 of real distances
+## KI-44 · 2026-12-22 · Resolved (D-048) — Camera model reads ~0.73 of real distances
 - Pink mat road: 11.2 cm line-to-line in the photo (scale from the car length), 8.1 cm in the
   camera model. The class-mat calibration (D-0xx, road 0.14 m) set the effective camera height.
 - All live parameters are tuned in these model units, so the pink simulator runs in model units
@@ -250,3 +265,70 @@ See `PROJECT_STATUS.md §Questions`.
 - With the browser Live page open, perception took 33–41 ms p50 (p95 136–209 ms, loop 18 Hz);
   closed: 15–20 ms p50 (32 Hz). The MJPEG overlay encoding competes with the detector
   (same process). For autonomous runs keep the page closed or lower its frame rate.
+
+## KI-46 · 2026-12-22 · Open — Class mat width vs camera height
+- With the measured lens height (0.032 m) the class-mat videos read a road ~0.21 m wide; the owner
+  reported 0.12–0.16 m ("the whole road"). The 2026-12-21 calibration forced 0.14 m by lowering the
+  camera to 0.0209 m, which made the pink mat read 0.072 m against 0.113–0.124 m taped.
+- Open: what the class measurement covered, or a lens-model error. Needs a checkerboard / floor-marker
+  calibration (KI-36) or a re-measure of the class mat.
+
+## KI-47 · 2026-12-22 · Open — Auto-width estimate drifts during a lap
+- Manual lap `20261222_213446_car`, SI: 0.109 m on the start straight, 0.13–0.14 in the first
+  turns, 0.077 m on later straights. The running width estimate is not held to the start measurement.
+
+## KI-48 · 2026-12-22 · Resolved 2026-12-23 (D-052) — Pink track is at the physical limit of the modelled car
+- ORACLE (perfect pose, no perception), profile pink_v1, constant speed, lookahead 0.04-0.06 m:
+  the only valid lap is left lock 18 deg, 0.04 m/s, centre line (46 s). 0.06-0.30 m/s and all left
+  lock 12 deg runs leave the road. Departures: both right U-turns (173/175 deg, min R ~8.2 cm) and
+  the left 81 deg turn right after U1 (min R 14.9 cm, S-bend with ~8 cm between the turns).
+- Cause in the model: understeer K = 30 shrinks the lock with speed (x1.11 at 0.06 m/s); right lock
+  27 deg gives a rear-axle radius ~0.09 m, left 18 deg ~0.14 m, left 12 deg ~0.21 m.
+- K = 30, the left lock (12-18 deg, KI-43) and v_max are PROVISIONAL. The owner's manual lap shows
+  the real car can drive the track, so the model may be pessimistic. The camera pipeline cannot do
+  better than the oracle: these values must be measured before tuning the controller (R1-P7).
+
+## KI-49 · 2026-12-23 · Open — Speed map conflicts between drives
+- Manual-lap VO: ~0.10 m/s at throttle 0.5 straight (n=12 steady samples) and 0.08-0.12 at lock,
+  no slow-down at lock. Earlier: ~0.18 m/s at 0.47 straight and a stall at 0.46 at lock (run 10).
+  Possible causes: battery level, floor, camera scale (KI-36). pink_v2 uses the manual-lap values.
+
+## KI-50 · 2026-12-23 · Open — Edge lines vanish from the road mask in the U-turns (pink mat)
+- Baseline (sim, pink_v2 detector, a placement every 1 cm through both U-turns, ground truth for
+  evaluation only): the road region reaches the OTHER leg of the hairpin in 14 % of placements
+  (s 1.29-1.40 and 2.47-2.53; 29 % with camera artefacts), area beyond an edge line > 20 cm2 in
+  52 % (88 % with artefacts), detector valid in 64 %, centre error median 9 / p90 48 mm.
+- Mechanism (mask stages inspected): (1) the 8 mm line is ~1.6 BEV cells; after blur and bilinear
+  sampling parts of it pass the road-colour test, leaving holes; (2) `_fill_enclosed` fills every
+  non-road piece with road colour on both sides - meant for the dashes, but on a mat where the
+  margin is road-coloured it also erases whole edge-line segments. Not image resolution: 1280 px
+  does not reduce it.
+- Real frames (run 7, manual lap) in the U-turns: the camera sees mostly the floor beyond the mat
+  and a road strip of ~0.1 m; the edge line and dashes near the car are clear. There the problem is
+  little visible road, not a leak.
+- Metric caveat: the pink sim world is a photo; its lines differ from the traced centre line by
+  ~5-7 mm, so line-exact metrics need a tolerance (15 mm used).
+- 2026-12-23 opt-in fix tried (`line_walls` + `region_max_z_m`, DetectorParams, off by default):
+  U-turn placements, other-leg leak 14 -> 4 % (camera artefacts 29 -> 11 %), centre error with
+  artefacts median 39 -> 11 mm; most of the clean-image gain comes from the 0.30 m range limit
+  alone. Manual-lap replay (Pure Pursuit, re-arm after latched stops): steering side agrees with
+  the human 46 -> 53 %, wrong-side frames 182 -> 120; run 7 replay: lost frames 40 -> 102.
+  Pink closed loop: no change (first failure is KI-51, before the U-turns). Held-out 50
+  (`benchmark.py --det-param`): clean 92 -> 84 % -> NOT in any profile.
+
+## KI-51 · 2026-12-23 · Open — Corner commit cuts the first right turn (pink sim)
+- Every pink-sim run (10/10, both detectors) first leaves the road at the 90 deg right turn
+  (s 0.55-0.90, median radius 0.15 m, min 0.067 m), on the INSIDE: the corner/commit mode steers
+  at full lock (rear radius ~0.07-0.09 m) from s ~0.60, the car cuts the corner and a body corner
+  goes 65-211 mm past the inner edge for 3-8 s (`sim_run` now prints these excursions).
+- Not "slightly over the line" (owner: a brief touch that returns to the lane is acceptable in the
+  race): these are real departures. Cause is control (full-lock commit for a moderate-radius turn),
+  not perception.
+- 2026-12-23 tried and reverted: corner / commit steering from the measured path curvature
+  instead of full lock. The per-frame curvature of the visible path swings 0.2-24 1/m within the
+  turn (true ~6.7); a 0.6 s median is steadier but, when the corner starts, the visible path is
+  mostly the straight before the turn, so the turn is under-estimated: the car now leaves on the
+  OUTSIDE at s ~0.76 (6 seeds x gain 1.0 / 1.3: 0 laps). The needed radius is not observable
+  from the current path at commit time. Next candidates: during commit follow the visible road
+  when it is credible (lock only when the road is out of view), or take the radius from the
+  traced edge lines, which reach further.

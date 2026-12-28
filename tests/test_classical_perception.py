@@ -7,7 +7,7 @@ from racelab.perception.camera import CameraModel
 from racelab.perception.classical import ClassicalLaneDetector, DetectorParams, robust_quadratic_fit
 from synth import render
 
-CAM = CameraModel(0.0209, 120.0, 0.555, model="equidistant")   # effective height (KI-36)
+CAM = CameraModel(0.032, 120.0, 0.555, model="equidistant")   # measured lens height (recovery R1)
 W = 0.14                                                         # measured road width
 
 COLOURS = {   # (road, ground, line, centre line) — RGB
@@ -110,7 +110,7 @@ def test_line_in_seed_patch_does_not_widen_the_colour_model():
     assert det._cov[0, 0] < 2 * var0
 
 
-@pytest.mark.parametrize("road_w", [0.065, 0.14, 0.22])
+@pytest.mark.parametrize("road_w", [0.10, 0.14, 0.22])   # SI; 0.065 was in the old camera scale
 def test_auto_width_learns_any_road_width(road_w):
     """Unknown road: the width is measured at start, with no prior (pink road, black lines)."""
     road, ground, line, cl = COLOURS["pink_road_black_lines"]

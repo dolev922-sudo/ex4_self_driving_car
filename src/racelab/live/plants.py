@@ -26,8 +26,10 @@ class SimPlant:
     kind = "sim"
 
     def __init__(self, seed: int = 3, random_style: bool = False, video_latency: float = 0.10,
-                 oval_track: bool = False, track_file: str | Path | None = None) -> None:
+                 oval_track: bool = False, track_file: str | Path | None = None,
+                 vehicle: dict | None = None, camera_file: str | Path | None = None) -> None:
         self.seed, self.random_style, self.video_latency, self.oval_track = seed, random_style, video_latency, oval_track
+        self.vehicle, self.camera_file = vehicle, camera_file
         self.track_file = None if track_file is None else Path(track_file)
         self._build()
 
@@ -37,7 +39,8 @@ class SimPlant:
         from racelab.perception.camera import CameraModel
         from racelab.simulation.env import SimConfig, SimEnv
         from racelab.simulation.track import TrackStyle, generate, oval
-        self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
+        cf = Path(self.camera_file) if self.camera_file else ROOT / "configs/camera/xk6401_provisional.json"
+        self.camera = CameraModel.load(cf if cf.is_absolute() else ROOT / cf)
         style = TrackStyle.random(np.random.default_rng(self.seed)) if self.random_style else TrackStyle()
         if self.track_file is not None:            # Track Studio file (schema v1/v2)
             from racelab.track_studio.spec import TrackSpec
@@ -49,7 +52,12 @@ class SimPlant:
             track = oval(style=style)
         else:
             track = generate(self.seed, style=style)
-        self.env = SimEnv(track, self.camera, config=SimConfig(video_latency=self.video_latency), seed=self.seed)
+        vp = None
+        if self.vehicle:
+            from racelab.simulation.vehicle import VehicleParams
+            vp = VehicleParams(**self.vehicle)
+        self.env = SimEnv(track, self.camera, vehicle=vp, config=SimConfig(video_latency=self.video_latency),
+                          seed=self.seed)
         self.period = 1.0 / self.env.cfg.camera_fps
         self._obs = self.env.reset()
 
@@ -81,6 +89,7 @@ class SimPlant:
         pass
 
 
+STEERING_LEFT_RAW_FLOOR = 48   # stand sweep 2026-12-17: raw 56 and below gave no further movement (+-8)
 THROTTLE_RAW_CEILING = 200   # software safety ceiling for --throttle-raw-max (byte range 0-255)
 
 
@@ -94,6 +103,19 @@ def with_steering_center(profile, center_raw: int):
         raise ValueError(f"steering centre must lie strictly between {lo} and {hi}")
     new = tuple((x, int(center_raw)) if x == 0 else (x, y) for x, y in pts)
     return dataclasses.replace(profile, steering=PiecewiseMap(new))
+
+
+def with_steering_left(profile, left_raw: int):
+    """Profile with another raw value for full left (the servo may turn a little past the default end point).
+    Up to 0.9 left nothing changes, so small corrections stay as calibrated."""
+    import dataclasses
+    from racelab.calibration.profile import PiecewiseMap
+    pts = profile.steering.points
+    if not STEERING_LEFT_RAW_FLOOR <= int(left_raw) < profile.steering_center_raw:
+        raise ValueError(f"steering_left_raw must be in [{STEERING_LEFT_RAW_FLOOR}, {profile.steering_center_raw})")
+    keep = ((-0.9, profile.steering(-0.9)),)
+    return dataclasses.replace(profile, steering=PiecewiseMap(((pts[0][0], int(left_raw)),) + keep + tuple(
+        q for q in pts[1:] if q[0] > -0.9)))
 
 
 class CarPlant:
@@ -110,14 +132,16 @@ class CarPlant:
                  backend: str = "pyav", url: str | None = None, bind_ip: str | None = None,
                  target: tuple[str, int] | None = None, period_s: float = 0.05,
                  throttle_raw_max: int | None = None, source_options: dict | None = None,
-                 steering_center_raw: int | None = None) -> None:
+                 steering_center_raw: int | None = None, steering_left_raw: int | None = None,
+                 camera_file: str | Path | None = None) -> None:
         import dataclasses
         from racelab.calibration import ActuatorProfile
         from racelab.calibration.profile import PiecewiseMap
         from racelab.hardware.udp_link import DEFAULT_CAR_ADDR, HeartbeatSender, PacketEncoder
         from racelab.perception.camera import CameraModel
         from racelab.video.sources import DEFAULT_RTSP_URL, make_source
-        self.camera = CameraModel.load(ROOT / "configs/camera/xk6401_provisional.json")
+        cf = Path(camera_file) if camera_file else ROOT / "configs/camera/xk6401_provisional.json"
+        self.camera = CameraModel.load(cf if cf.is_absolute() else ROOT / cf)
         self.period = period_s
         self.source = source if source is not None else make_source(backend, url or DEFAULT_RTSP_URL,
                                                                     **(source_options or {}))
@@ -132,6 +156,8 @@ class CarPlant:
                     ((0.0, stop), (1.0, int(throttle_raw_max)))))
             if steering_center_raw is not None:
                 profile = with_steering_center(profile, steering_center_raw)
+            if steering_left_raw is not None:
+                profile = with_steering_left(profile, steering_left_raw)
             self.profile = profile
             heartbeat = HeartbeatSender(command_slot, PacketEncoder(profile), target or DEFAULT_CAR_ADDR,
                                         bind_ip=bind_ip)

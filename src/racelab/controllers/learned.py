@@ -92,7 +92,7 @@ class LearnedController(PathController):
         self._conf = 1.0
 
     def step(self, x_cam, z_cam, confidence, t, frame_age_s=None, turn_hint=None, road_width=None,
-             centre_line=None):
+             centre_line=None, road_grid=None):
         self._conf = float(confidence)
         return super().step(x_cam, z_cam, confidence, t, frame_age_s, turn_hint, road_width, centre_line)
 

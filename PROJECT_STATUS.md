@@ -1,5 +1,202 @@
 # Project Status
 
+## ▶ Submission (2026-12-28)
+Submission state: start with `README.md` and `docs/REPORT.md`; requirement by requirement in `REQUIREMENTS_TRACEABILITY.md`.
+- The real car now uses `configs/profiles/race.json` when no `--profile` is given.
+- Race videos now keep the real frame times (before: written at 20 frames/s, so 60 s played for ~71 s); `scripts/export_race.py` corrects older races.
+- The Live page hides the perception choice while there is only one.
+- Hand-in folder `submission/` (local, not in Git): five real races and the two processed videos.
+- Tests 2026-12-28: 596 pass (578 code + 18 browser). Three browser tests hit their time limits while everything ran in parallel and passed alone.
+- Open: recording of the demo in class (FR-10, owner).
+
+## ▶ Current work (2026-12-27): extension "Draw-and-Drive", E1 accepted, E3 (simulator) delivered, awaiting owner review
+**Original assignment: achieved (owner-reported, 2026-12-26).** The owner reports several recorded physical laps. This settles the "owner has not confirmed the
+lap" notes below as far as the owner's own judgement goes. Recordings with full laps found by the earlier analysis, all under 60 s per lap: `20261223_181004_car` (easy pink track, 3 laps, ~15 s),
+`20261224_174448_car` (U track, 1 lap, ~37 s from Start), `20261224_184400_car` (white mat, 3 laps, ~18 s), `20261224_192121_car` (white mat, 3 laps, ~18 s),
+`20261227_154820_car` (easy pink track, 4 laps, 13.3-15.0 s, `white_sprint`). Known limits stay as
+written below: the wheels are not visible, edge lines were probably touched in places, and the U-track lap was 1 of 2 tries.
+
+**Extension:** draw a path on a live overhead video; the car follows it using the overhead camera, with its own camera as a stop-only safety layer.
+- Design: `docs/EXT_DRAW_AND_DRIVE.md` · plan: `PROJECT_PLAN.md`, stages E0-E6 · decisions D-066 to D-068 (accepted), D-069 and D-070 (Proposed).
+- **E3 delivered (simulator only):** Go / Stop / E-STOP on the Draw & Drive page; the simulated car follows the drawn path from a synthetic overhead video, with the car's own camera as stop-only layer.
+  Start: `.venv\Scripts\python.exe scripts/live_server.py --sim --draw`, then http://127.0.0.1:8000. Settings has "Test a problem" to see the safety stops. `--draw --car` is refused.
+- **E3 results** (`scripts/drive_eval.py --n 50 --seed 7000`; seeds not used while developing; whole chain from picture to steering; latency 0.15-0.35 s known within +-0.03 s, varied car; SIM ONLY):
+
+  | Target | Result |
+  |---|---|
+  | >= 95 % finish | 50 of 50 |
+  | Largest path error <= 30 mm | 20.5 mm (median over the drives 4.8 mm) |
+  | No body corner off the area | 0 of 50; smallest distance to the edge 13 mm |
+  | Every injected problem ends in a latched stop | covered marker, frozen or missing video, moved camera, jump, held car, FPV lost, object ahead, off the path, edge, E-STOP, closed page, hung control thread (over UDP to the mock car) |
+  | Control loop >= 25 Hz, both videos, page open, recording | 25 Hz is checked in the browser tests; 29.6 Hz seen |
+
+- **Found for E4:** one raw throttle step is about 0.06 m/s in the model, so real speed control will be coarse; the profile lacked the car's raw settings (added, D-070).
+- **E1 delivered and accepted (simulator only; no camera, no car):** page `/draw` in the web app: draw or click a target, colours with reasons, "Fix it", preview of the drive, move the car, area size, speed.
+  Start: `.venv\Scripts\python.exe scripts/live_server.py --sim`, then http://127.0.0.1:8000/draw. The page cannot move the real car.
+- **E1 results** (first run, before the E3 change to the shared follower; `scripts/draw_eval.py --n 200 --seed 9000 --workers 8`; random drawings with seeds not used while developing; SIM ONLY):
+
+  | Target | Result |
+  |---|---|
+  | No path shown green fails the simulated drive | 0 of 22 green drawings and 0 of 174 green fixed paths fail an independent drive (finer step, other noise) |
+  | "Fix it" >= 90 % of moderately infeasible drawings | 99 % (174 green, 24 yellow, 2 not possible, of 200); shift median 3.1 cm, 95 % 7.8 cm |
+  | Quick check <= 100 ms (95 %) | 42 ms (max 151, n 78) |
+  | Simulated check <= 500 ms (95 %) | 439 ms (max 541, n 51) |
+
+  Repeated after that change (`--workers 12`, so partly other drawings): 0 of 27 and 0 of 183 fail; Fix it 98 %, shift median 3.1 cm, 95 % 8.6 cm; quick check 15 ms, simulated check 170 ms (95 %).
+  Most random drawings are red (171 of 200), so the green sample from raw drawings is small. "Moderately infeasible" = worst turn 0.4-1.0 x the minimum radius, body at most 5 cm outside.
+  The follower and the checker share one vehicle model, so these numbers say nothing about errors in that model; E4 measures it.
+- **Web app restyled** (all pages, desktop and phone): shared top bar and style, D-069.
+- **Live drawing improved after owner feedback (2026-12-27):** one smooth line instead of a jagged line over a delayed coloured one, no red specks from hand jitter, the line no longer vanishes for ~0.1 s after release.
+  Planning code and "Fix it" unchanged, so the E1 results above still apply to them (the batch does not include the browser smoothing).
+- **Tests:** 564 passed (546 without a browser + 18 browser tests), run in parallel parts on 2026-12-27. New in E3: `test_overhead.py`, `test_draw_session.py`, 3 browser tests.
+- **Owner answers (2026-12-26):** camera Galaxy S24 Ultra (USB with a webcam app), mount for any height, driving on the floor. Design section 9.
+- **Next, after the owner's review:** E2 (overhead camera, calibration, tracking; car moved by hand). E4 needs E2 and approval for each test. Open before E2: photo of the floor, photo of the car's roof next to a ruler,
+  measured drive area, marker card, webcam app (design, section 12).
+- **Working tree:** code and notes from the sessions up to 2026-12-24 (D-058 to D-065, new profiles, white mat) are still uncommitted, and the branch is 17 commits ahead of GitHub.
+
+## Lane-following handoff (2026-12-23 to 2026-12-24)
+**Goal now:** one valid autonomous physical lap on the owner's **new, easier track** (pink mat, black
+edge lines, black dashed centre line, pink margin outside the lines, road ~10-11 cm in model units: auto width 9.5-10.4 cm,
+black-line pixels projected to the ground 10.7-11.1 cm; an earlier "~21 cm" here was most likely the run-1 leak).
+**Result: run 5 (2026-12-23) drove three full autonomous laps, ~15 s each, without a stop or a touch.**
+The camera stayed between the lines in every frame checked; the wheels are not visible, so a slight touch of
+the outer line in the sharpest right bend is not ruled out. Owner has not confirmed the lap as valid yet.
+**Command (run 5; everything is in the profile):**
+```
+echo CAR | .venv\Scripts\python.exe -u scripts/live_server.py --car --i-confirm-safe-environment --profile configs/profiles/pink_v2_fast.json
+```
+Place the car so that the mat edge / bare floor is on its LEFT (clockwise, mostly right bends).
+**Next (owner, 2026-12-23): the harder U track** (`tracks/pink_mat.json`). **first full lap: run `20261224_174448_car`, ~37 s from Start** (details in the run list; owner has not confirmed it as valid). Command:
+```
+echo CAR | .venv\Scripts\python.exe -u scripts/live_server.py --car --i-confirm-safe-environment --profile configs/profiles/pink_u.json --steering-left-raw 48
+```
+Same direction (mat edge on the car's LEFT, U-turns to the right). Throttle is ~0.44: if the car stalls, add
+`--param v_cap_mps=0.13 --param corner_entry_mps=0.13 --param corner_speed_mps=0.13` (worse in the simulator).
+Keep `pink_v2_fast` for the easy track: the U options made its simulator runs worse.
+**U-track runs (all 2026-12-23, no lap):**
+- `183656` 9.5 s: off in U-turn 1 (look-ahead bug, mat border taken for dashes; fixed).
+- `184709` 5.2 s: off in the first right bend; the dashes ran across the view, the turn side was lost and the steering
+  let go (fixed: `path_bend_deg`). Latched stop worked.
+- `184954` 17.6 s: first bend, U-turn 1 and the left bend driven; the left bend ran wide (3.5 s at full left, weak side,
+  owner confirms: hardware limit), so the car met U-turn 2 on its inside line and ran off. Latched stop worked.
+- `190054` 20.2 s (with the earlier left turn-in): off the road in U-turn 1. No dashes for 1.2 s at full right; then
+  `dash_hold_frames` 30 ran out (13.9 s), the detector fell back to the road region (same pink outside the line), called it valid,
+  and the steering straightened. The left turn-in was therefore not tested live. Lifted by hand at ~17.5-18 s.
+- `20261224_141414` 11.2 s (no road-region fall-back, lift stop on): first bend and most of U-turn 1 driven between the lines;
+  the 1.5 s latched stop fired just as the dashes came back into view on the right. At full right the car did only ~0.05 m/s.
+- **Run 20261224_141743 (23.0 s, no lap, best so far):** first bend, U-turn 1 and both left bends driven; U-turn 2 failed:
+  turned in ~1 s too late from the inside of the road, then a floor joint was taken for dashes and the steering went left.
+  Fix (owner's idea, D-061, `pink_u` only, **not driven yet**): the turn is planned while it is still in view, and the road
+  shape is remembered. Replay: turn-in at 20.2 s instead of 21.3 s. Simulator with the measured car: 7 laps of 8.
+  Speed: faster straights exist (`memory_straight_mps`) but failed 2 of 6 simulator runs; stay off until a real lap.
+- **Run 20261224_145708 (11.7 s, no lap):** first drive with turn planning; off the road in U-turn 1 because of a bug in it: full left for
+  0.4 s in the middle of the right turn (it used a part of the path already passed). Fixed and checked on six recordings (D-061 update).
+  The charged car was also faster (~0.2 m/s at throttle 0.44): `speed_hold_mps` 0.12 now holds a measured speed.
+- **Run 20261224_153155 (22.8 s, no lap):** U-turn 1 passed; lost in the left bends after it (steering eased mid-bend, late start on the weak
+  side, then the line was read from its far end while the car stood between two roads). Stopped by the surface latch at 22.8 s.
+  Fixes in D-061 (last update), pink_u only. The video link dropped once right after connecting; restarting the server fixed it.
+- **Run 20261224_154933 (20.2 s, no lap, furthest so far):** U-turn 1 and both left bends driven, ~6 cm wide; off the mat in U-turn 2.
+  Fixes (D-061, last update; pink_u only): the car checks whether it can make the next turn and keeps to its outside if not (owner's idea);
+  U-turn 1 is no longer eased half-way. Open: no rescue once the car leaves U-turn 1 on the inside of the left bend.
+- **Run 20261224_164426 (17.3 s, no lap):** same places passed, left U-turn 1 on the wrong side of the line again, off the mat in U-turn 2.
+  Fixes (D-061, last update; pink_u only): steers back to the line it saw last instead of into the next bend; enough throttle in planned turns.
+  **Not driven yet.** Next: try `--steering-left-raw 56` (owner approval) and measure the left radius from the video (now 0.187 m).
+- **A/B test of the left lock (owner's idea). Run A = 20261224_170744, `--steering-left-raw 48` (22.3 s, no lap):** left bends driven ~3 cm wide
+  with the line in view all the time (run 164426, raw 64: ~9 cm). Full-left radius 0.164 m (67 deg of turning) vs 0.175 m with raw 64 in 164426
+  (150 deg, same method; segments spread 0.144-0.187, so 1 cm is within the noise): PROVISIONAL, not conclusive. The code also changed between
+  the two runs (rejoin rule), so run B (raw 64, same code) is needed. Stopped in U-turn 2: the car came in ~5 cm on its inside (right),
+  the planner still steered right at 19.0-19.3 s, and the car then crossed the line. Not fixed yet (no code change between A and B).
+  **Run B = 20261224_170959, raw 64 (28.8 s, no lap):** ~8 cm wide in the left bends, radius 0.196 m, very slow at times (weak battery?). Raw 48
+  looks better, not proven (table in D-061). Both runs failed in U-turn 2 in the same way; fix: `turn_check_inside_m`, plus `stall_boost`
+  (pink_u only). **Not driven yet.** Next run: charged battery, `--steering-left-raw 48`.
+- **Run 20261224_174448 (60 s, stopped by the script's time limit, no fault): FIRST FULL LAP on the U track.** `--steering-left-raw 48`, all fixes above.
+  Back at the start position after 37.1 s from Start; 33.2 s between two passes of the same place at speed (matching the camera view, +-0.3 s).
+  The first ~3.5 s it hardly moved. Then most of a second lap: past U-turn 1 and into the left bend when time ran out. Mean speed ~0.09 m/s.
+  Distance from the centre line (dashes fitted to the track map, 3-20 mm fit error, PROVISIONAL): mostly 2-5 cm, up to ~6-9 cm at the first right
+  bend and ~7 cm at the start of the second lap. The line is ~6 cm from the centre and the car is 3.2 cm wide, so it very likely touched the edge lines.
+  No frame looked at shows the car outside the road, but the wheels are not visible. Second-lap distances could not be fitted.
+- **Run 20261224_175653 (30.1 s, no lap; same code and settings as the lap):** stopped by the 3.0 s blind limit inside U-turn 2. In the frames the car is
+  still on the road and turning: ~65 deg turned since the dashes left the view, ~22 deg/s (the lap: ~26 deg/s, dashes back after 1.9 s). Lap reliability so far: 1 of 2.
+  Fix (D-060 update, pink_u only, **not driven yet**): `safety.blind_turning_stop_s` 5.0 while the floor shows the car really turning.
+- **White mat (owner's photo, 2026-12-24): THREE FULL LAPS in one 60 s drive** (D-062, run `20261224_184400_car`; owner has not confirmed them as valid). Profile `white_fast`, track `tracks/white_mat.json` (`scripts/make_white_mat_track.py`):
+  3.3 m, tightest right bend R 0.15 m, left 0.54 m, no tight U; lengths rest on an ASSUMED road width of 0.1185 m (tiles come out as 0.62 m). Clockwise, mat edge on the LEFT.
+  ```
+  echo CAR | .venv\Scripts\python.exe -u scripts/live_server.py --car --i-confirm-safe-environment --profile configs/profiles/white_fast.json
+  ```
+  **Run 20261224_182730 (20.8 s, no lap):** straight, first bend and left bend followed well; off the road in the last right bend, stopped by the 1.5 s blind
+  limit. Two dashes were in view at 19.0 s, but this profile needed three and fell back to the road colour (all white) -> steering went straight/left.
+  Fixed (rules from pink_u; replay: +0.6 to full right instead of -0.3 at 19.2 s, turn-in ~0.5 s earlier). 
+  **Run 20261224_184400 (60 s, no fault, stopped by the script's time limit):** fix above, normal speed. Same camera view as at 1.5 s again at 20.4, 38.6 and 56.5 s:
+  laps of 18.9, 18.2 and 17.9 s (+-0.5 s). Distance from the dash line at the camera: median 8, 95 % 34, max 69 mm, the maximum at the same place each lap
+  (inside of the last right bend; straight-line estimate, reads ~1-2 cm too much in bends). The edge line is ~59 mm away and the car 32 mm wide: it
+  probably touches the inner edge line there. No frame looked at shows the car off the road; the wheels are not visible.
+  Speed (floor flow / dash motion, rough): straights ~0.17-0.27 m/s although 0.13 is asked for (throttle trim at its -0.03 limit), right bends only ~0.05-0.12 m/s.
+  Floor odometry looks unreliable on the plain white mat (measured heading stood still for 1 s while the pictures turned).
+  Simulator with the final profile: 6 of 6 laps, no excursion.
+  **Bend plan (owner's idea, D-064), profile `white_bend`: driven, three laps of 18.0-18.8 s** (run `20261224_192121`, 60 s, no fault). Smoother steering, same lap time.
+  **Next: `--profile configs/profiles/white_sprint.json`** (D-065): the same plus 0.30 m/s on long straights. Driven 2026-12-27 on the EASY PINK track (run 20261227_154820, `--param bend_v_straight_mps=1.0 --max-throttle 0.7`):
+  four laps, 13.3-15.0 s, no fault; not yet on the white mat. Use it for both; the U track keeps `pink_u`. Bend speed (0.17 cap) now sets the pace.
+  **Next drive, needs the owner's go: `--profile configs/profiles/race.json`** (D-073, D-074) = `white_sprint` + an earlier, wider turn-in + enough steering in sharp corners
+  (the calculation asked for 0.1-0.3 of the lock where 0.6-0.8 was needed) + the measured speed in the motion model (D-075).
+  **Turbo** (D-075): the same profile, `--turbo` or the Turbo button on the Live page: calculates the fastest speed per bend. Both drove 60 s without a fault on the easy pink mat on 2026-12-27 (Normal ~12.2 s, Turbo ~11.0 s per lap, line valid 100 %).
+  Turbo version 2 (D-076) then drove 60 s without a fault: laps 8.9-9.8 s, line valid 99.6 %, but wide at the entry of sharp right bends (line out of view ~0.3 s at 50.7 s). The owner does not want earlier slowing for now.
+  Turbo version 3 (D-077, straight push up to 0.45 m/s, throttle limit 90 %) drove 60 s without a fault: ~8.8 s per lap measured from place to place (version 2: 9.7 s, Normal: 13.0 s), line valid 98.5 %. The limit is now the sharp right bends. `white_sprint` alone left the mat in run 20261227_164336 (car faster that day at the same
+  throttle). Braking by cutting the throttle (D-072) was jerky and is removed. The faster bends of D-071 (laps 11.3-12.9 s, but wide) come back after a clean run. Simulator (white): ~2 s less per lap, no wider.
+  Replaces the order given for D-063 below. The low bend speeds below (0.05-0.12 m/s) were a measuring fault; the real value is ~0.15.
+  **Faster (owner's wish, D-063, off by default, not driven yet):** first one clean lap with the profile as it is (~23 s in the simulator), then
+  `--param speed_straight_mps=0.20` (17-19 s), then 0.25 (~16-18 s). On the old white-mat videos the path no longer runs to the mat edge; single wrong frames remain
+  there (short square dashes, unlike the new mat's long ones).
+  **Smart Turbo** (D-078, `--smart-turbo` or the button): Turbo that learns the track in two laps and then gets bolder lap by lap. Drove the easy pink mat
+  for 60 s without a fault (run 20261227_192905): 8.0-8.1 s per lap once learnt (Turbo 3: 8.2-9.7 s), 15.95 m, line valid 99.6 %. Version 2 (D-079, harder acceleration out of bends once fully bold) drove 60 s without a fault (run 20261227_195944) but was not faster (8.1-9.6 s per lap): the push hardly acted. In the simulator wider with a very full battery.
+- **Open, seen before this run (174448):** standing still and DISARMED, the tracked path once started at the second dash and bent off to the right for as long as
+  it was watched (8 s, 166 frames); a fresh detector on the same pictures was right. Start resets the detector, the server was also restarted. Not fixed.
+- **Close games first:** with TF2 running `loop_hz` fell to 14-17 and the run was not started; idle it was 20-25.
+- Before a run check `loop_hz` >= 20 in `/api/status`: right after the server started it was ~6 Hz for a while (cause not found), then 25 Hz.
+- **Battery (owner's suspicion, LIKELY, not measured):** at the same throttle 0.44 the median straight-line speed (dash motion
+  between frames, rough) was 0.157 / 0.156 / 0.151 m/s in the first three runs and 0.123 m/s in `190054`, ~20 % slower. A slower car also
+  turns less during the 30 blind frames. Charge fully first and repeat the same run before judging or changing the tuning.
+  The real speed at 0.44 is also above the 0.10 m/s the profile asks for.
+**Next for the U track:** repeat with `pink_u`, now with `safety.blind_corner_stop_s` 3.0 (D-060 update; not driven yet).
+Watch: U-turn 1 to the end, the left bend, U-turn 2. If the car nearly stalls at full lock, a little more corner throttle is the next thing to try.
+- **Safety finding, run `190054` (fixed offline, not tried on the car):** when lifted, the car stayed ARMED at throttle 0.44 for ~2.5 s, because ceiling
+  lights and furniture gave a "valid" lane now and then. It stopped on "stale frame" when the video link dropped
+  (ConnectionReset; cause not checked). Now `safety.surface_stop_s` 0.4 in both
+  pink profiles: latched FAULT when the colour in front of the car differs from the start surface (D-060). **Still press
+  E-STOP before touching the car.**
+**Runs on the new track (recordings/races/):**
+- `20261223_172348_car` (defaults): 2.5 s. Road region leaked past the right edge line (pink margin
+  = road colour, KI-50) → centre biased right → off the mat.
+- `20261223_173131_car` (line walls + dash track, chain weight 0.85 / similar 1.8 / bend 30): 11.5 s,
+  straight + first right turn OK; in a left bend (~6–7 s) the path jumped to a far part of the track,
+  the car crossed out and drove on the outer pink margin, then off the mat.
+- `20261223_174356_car` (run 3, command above): 60 s armed, **no valid lap**; the car was put back by hand
+  during the run. Straight OK on the dashes. First right turn fails the same way twice (3.0-4.0 s,
+  13.1-14.0 s): the path bends ~90 deg at the far dashes, steering goes to full right, and the car cuts
+  over the INNER (right) line. It then follows the pink infield (same colour as the road), crosses the
+  road sideways and leaves over the outer line (6.5-8 s).
+- **Safety finding, run 3:** a lost path does not latch. The session stayed ARMED, and when the car was
+  put back by hand it drove off by itself (throttle 0 -> 0.5 at ~10 s). Also ~2 s at full lock and
+  throttle 0.5 with `valid`=0 (22.2-24.1 s). Conflicts with "no auto-resume". **Fixed (D-058):** latched FAULT after 0.5 s lost
+  or 1.5 s without a valid lane; needs Acknowledge + Start.
+- `20261223_180515_car` (run 4, pink_v2 + D-058 options, the other direction): 14.8 s, **no lap**. First bend is
+  to the LEFT (weak side): full left from 2.56 s, still ran wide over the outer line onto the floor. Put back by
+  hand while still ARMED; in a right bend (13.3 s) the steering flipped to full left and it left the mat; latched FAULT.
+- **Safety finding, run 4:** the new latch did not fire on the floor (2.8-6.1 s): single valid frames restarted its
+  timer. Fixed: the timer restarts only after 0.3 s of continuous valid lane (`seen_again_s`). Not triggered live since.
+- `20261223_181004_car` (run 5, command above, clockwise): 60 s, **three full laps** + most of a fourth, stopped by
+  the time limit. Same-view times 9.0 / 24.3 / 39.7 / 54.5 s = laps of ~15.3 / 15.4 / 14.8 s (image matching,
+  not a lap timer). 22 of 1473 frames invalid, all in one sharp right bend; the dashes leave the view there.
+**Found after run 2 (D-057, tested live in run 3):** the dash tracker missed most dashes because far
+dashes merge into one long blob in the image (rejected as "too long"). `dash_split=1` re-thresholds
+such blobs into dashes; with `dash_similar_len=0`, `dash_max_bend_deg=40` the chain is found in
+230/340 recorded frames (was 113/340). **Next:** owner confirms whether
+a run 5 lap counts; then repeatability (several starts). The other direction is still unsolved (left bend).
+**Open decisions:** D-056 calibrated lens + pose (Proposed; needs a replay comparison before adoption).
+**Helper scripts** (scratch, not in the repo): an arm/watch/disarm script and an MJPEG frame grabber;
+re-create if needed (arm = POST /api/arm {"confirm": true}; status = GET /api/status; disarm = POST
+/api/disarm; frames = GET /video.mjpg). Safety rules in CLAUDE.md still apply (no car movement
+without the owner's go-ahead; "עצור" = POST /api/estop).
+
 | Milestone | State | Date |
 |---|---|---|
 | M0 Research & planning | ✅ approved (owner started M1) | 2026-12-15 |
@@ -11,7 +208,31 @@
 | M6 Perception AI | 🧊 frozen by owner (D-030); delivered, synthetic-only U-Net does not transfer to the real mat (KI-29); real-frame metric needs owner labels (KI-30) | 2026-12-18 |
 | M7 Driving AI | 🧊 frozen by owner (D-030); delivered, learned controller faster but 92 % vs 94 % clean → not deployed (KI-32) | 2026-12-18 |
 | M8 Web application | ✅ delivered — **awaiting owner approval**; Playwright smoke tests pass on desktop + phone (sim); not yet tried on a real phone or with the real car | 2026-12-18 |
+| R1 Recovery | 🟥 opened 2026-12-22: one valid physical lap < 60 s (docs/RECOVERY_PLAN.md). P0-P7 delivered (P5/P6 opt-in, D-053) · AI + MPC frozen (D-047) · arc controller evaluated 2026-12-23: **not adopted** (D-054, Proposed) · lane memory (owner idea) evaluated: **not adopted**, opt-in (D-055) · lens + mount pose calibrated (D-056 Proposed: h 29.6 mm, pitch 5.5°, horizon 0.573 H; defaults unchanged; 0.65 factor is not present on the pink mat) | 2026-12-23 |
 | M9–M10 | 🟨 M9 started 2026-12-21: real-scale fix (road 0.12-0.16 m measured, D-031), re-tune + benchmark v2 (Pure Pursuit 92 % clean, sim); owner drove the hairpin by hand (slow, full lock) → corner mode (D-032): class mat 2 clean laps ~25 s in sim (nominal car); success depends on the real steering lock → **measure the lock in degrees, then first slow autonomous run on the mat** | 2026-12-21 |
+
+## R1 arc evaluation (2026-12-23, local session, evaluation only — D-054 Proposed)
+No default changed, no physical run. Pure Pursuit = current pink_v2 settings.
+
+| Check | Pure Pursuit | arc |
+|---|---|---|
+| Pink sim, `--live-config`, 10 seeds: valid laps | 0/10 | 0/10 |
+| ... clean distance to 1st departure (median, lap 2.96 m) | 0.64 m (v 0.42) / 0.65 m (v 0.10) | 0.62 m / 0.70 m (+clearance x3) |
+| Manual-lap replay: side agrees with the human (full-lock frames) | 45 % | 19 % |
+| Manual-lap replay: latched LOST (re-armed for the diagnostic) | 0 | 37 |
+| Run 7 U-turn (frames 166-208), needed full right | +1.00 (commit) | +0.20..+0.40 |
+| Class mat sim, 4 seeds: valid laps | 3/4 (22.2-22.4 s) | 0/4 (1 lap with 2 departures) |
+| Held-out 50 (no tuning, includes random style): clean races | 92 % | 62 % |
+| Narrow (width 0.10) | not run | not run |
+| Control time per frame on real frames, median / p95 / max | 0.4-0.8 / 1.1 / 8 ms | 3-5.5 / 6.8 / 13.7 ms |
+
+- The benchmark ranking put arc first only through lane retention (96 vs 94 %); clean races and
+  laps are much worse.
+- Also measured: FSM opt-in (D-053) at 0.10 m/s, 10 seeds: no departure before ~0.70-0.78 m, then 1.
+- Not tested: physical car; narrow scenario; arc gains are untuned defaults (one variant with
+  clearance x3); run 9 wrong-side point (frame not identified) and run 10 stall (open-loop replay
+  cannot show motion; arc's 0.5 crawl floor is a design choice, not a result).
+- Open: the real blocker remains the road region inside the U-turns (D-053), for every controller.
 
 ## M8 summary (2026-12-18, local session)
 
@@ -453,9 +674,10 @@ successfully in the container. No product code exists yet.
   was not connected, so **none were run**. They need the owner at the car (STAND prompt).
 
 ## Working constraints (2026-12-21, from the cloud session)
-- No internet while the laptop is on the car Wi-Fi (KI-39): every hardware test is a
-  one-command script that runs without Claude and writes JSON/CSV under `recordings/`;
-  the owner switches back to home Wi-Fi and Claude reads the results. The race runs offline.
+- ~~No internet while the laptop is on the car Wi-Fi~~ — resolved 2026-12-23 (KI-39): the laptop has
+  internet (cable) while on the car Wi-Fi, so hardware sessions can run with Claude live. Still: no
+  car movement without the owner's approval; pause OneDrive during recordings/races; re-check g2g
+  latency once with internet connected.
 - Latency follow-up items and the Windows pre-run checklist: ARCHITECTURE §5, PROJECT_PLAN M1.
 - Lane detection on a horizon ROI downscaled to ~320 px: D-033 (accepted, not implemented).
 

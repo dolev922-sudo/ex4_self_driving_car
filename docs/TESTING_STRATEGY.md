@@ -1,4 +1,4 @@
-# Testing Strategy (v0.1)
+# Testing Strategy
 
 ## Levels
 

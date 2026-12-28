@@ -51,7 +51,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                 det_params: DetectorParams | None = None, max_throttle: float = 0.5,
                 video_path: str | Path | None = None, s0: float = 0.0,
                 assumed_video_latency: float | None = None, deadline_ms: float = 50.0,
-                detector=None) -> EpisodeResult:
+                detector=None, step_log: list | None = None, lateral: float | None = None,
+                heading: float | None = None) -> EpisodeResult:
     """One closed-loop episode.
 
     ``assumed_video_latency`` is what the operator measured/configured (default: the sim's
@@ -71,10 +72,11 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
     controller.reset()
     slot: LatestValue = LatestValue()
     sup = SafetySupervisor(slot, SafetyLimits(max_throttle=max_throttle, max_frame_age_s=0.5))
-    obs = env.reset(s0)
+    obs = env.reset(s0, lateral, heading)          # lateral / heading: start off the line (tests of recovery)
     sup.arm(authorized=True, reason="simulation")
     writer = None
     trail, lat, speeds, t_perc, t_ctrl = [], [], [], [], []
+    excursions, exc = [], None          # body corner past the road edge: start, peak, duration (diagnostic)
     statuses: dict[str, int] = {}
     deadline_misses = 0
     last_idx = -1
@@ -93,14 +95,27 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                                   est.confidence if est.valid else 0.0, env.t, frame_age_s=age,
                                   turn_hint=getattr(est, "turn_hint", None),
                                   centre_line=getattr(est, "centre_line", None),
-                                  road_width=getattr(est, "road_width_m", None))
+                                  road_width=getattr(est, "road_width_m", None),
+                                  road_grid=getattr(est, "road_grid", None),
+                                  **(est.controller_extra() if hasattr(est, "controller_extra") else {}))
             t_ctrl.append(time.perf_counter() - t1)
             t_perc.append(t1 - t0)
             if (time.perf_counter() - t0) * 1000 > deadline_ms:
                 deadline_misses += 1
             statuses[out.status] = statuses.get(out.status, 0) + 1
+            if step_log is not None:          # diagnostics only (ground truth is never fed back)
+                g = env.ground_truth()
+                step_log.append({"t": env.t, "x": g.x, "y": g.y, "s": getattr(g, "s", None),
+                                 "lat": g.lateral, "status": out.status,
+                                 "steer": out.command.steering, "thr": out.command.throttle,
+                                 "conf": est.confidence, "valid": est.valid,
+                                 "travel": getattr(est, "travel_m", None), "v_ref": getattr(out, "v_ref", None), "hint": getattr(est, "turn_hint", None),
+                                 "cl": getattr(est, "centre_line", None),
+                                 "dash": est.debug.get("dash_track")})
             ac = sup.process(out.command, frame_age_s=env.t - obs.t_receive)
             cmd = ac.command
+            if hasattr(controller, "note_applied"):   # history = executed commands (R1-P3)
+                controller.note_applied(env.t, cmd)
             if video_path:
                 writer = _write_frame(writer, video_path, env, obs, est, cmd, trail, controller.name)
         elif obs is None:
@@ -111,6 +126,15 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
         trail.append((gt.x, gt.y))
         lat.append(abs(gt.lateral))
         speeds.append(gt.v)
+        over = gt.max_corner_offset - env.track.width / 2     # > 0: a body corner past the road edge
+        if over > 0:
+            if exc is None:
+                exc = [env.t, over, gt.s]
+            exc[1] = max(exc[1], over)
+        elif exc is not None:
+            excursions.append({"t": round(exc[0], 2), "s": round(exc[2], 3), "peak_mm": round(1000 * exc[1], 1),
+                               "dur_s": round(env.t - exc[0], 2)})
+            exc = None
         if stop_on_departure and env.laps.departures:
             stop_reason = "departure"
             break
@@ -135,6 +159,11 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
         wall_s=wall, sim_fps=n / wall if wall > 0 else 0.0, safety_state=sup.state.value,
         stop_reason=stop_reason,
         extra={"controller": controller.name, "status_counts": statuses,
+               "progress_m": float(env.laps.best_progress),
+               "excursions": excursions + ([{"t": round(exc[0], 2), "s": round(exc[2], 3),
+                                             "peak_mm": round(1000 * exc[1], 1), "dur_s": None}] if exc else []),
+               "shortcuts": sum(1 for e in env.laps.events if e.kind == "shortcut"),
+               "control_ms_median": float(1000 * np.median(t_ctrl)) if t_ctrl else 0.0,
                "control_ms_p95": float(1000 * np.percentile(t_ctrl, 95)) if t_ctrl else 0.0,
                "safety_faults": sum(1 for tr in sup.transitions if tr.dst == SafetyState.FAULT),
                "deadline_misses": deadline_misses, "control_cycles": len(t_ctrl),

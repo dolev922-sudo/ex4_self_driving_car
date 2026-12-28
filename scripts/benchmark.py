@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import time
 from dataclasses import asdict
 from pathlib import Path
@@ -36,7 +37,8 @@ def load_spec(name: str) -> ControllerSpec:
 
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--controllers", default="pure_pursuit,pid,mpc")
+    ap.add_argument("--controllers", default="pure_pursuit,pid",
+                    help="mpc is frozen (D-047) but can still be listed explicitly for comparison")
     ap.add_argument("--tune-budget", type=int, default=24)
     ap.add_argument("--tuning-n", type=int, default=16)
     ap.add_argument("--heldout-n", type=int, default=50)
@@ -46,7 +48,15 @@ def main() -> None:
     ap.add_argument("--video", default=None, help="controller:seed - render one race and exit")
     ap.add_argument("--track-file", default=None,
                     help="evaluate on this Track Studio track (randomised car/latency/colours/start)")
+    ap.add_argument("--det-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a DetectorParams field for every race (as sim_run --det-param)")
+    ap.add_argument("--controller-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a ControllerParams field for every race (evaluation of opt-in modes)")
     a = ap.parse_args()
+    if a.controller_param:
+        os.environ["RACELAB_CTRL_PARAMS"] = ",".join(a.controller_param)
+    if a.det_param:
+        os.environ["RACELAB_DET_PARAMS"] = ",".join(a.det_param)   # inherited by the workers
     out = ROOT / "recordings" / "benchmark" / time.strftime("%Y%m%d_%H%M%S")
     out.mkdir(parents=True, exist_ok=True)
     names = [n for n in a.controllers.split(",") if n]

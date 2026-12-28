@@ -53,11 +53,18 @@ docs, commits, UI in English.
 - `python scripts/make_class_mat_track.py [--road-width M]` — rebuild the class-mat track from the traced photo.
 - `python scripts/train_segmentation.py --iters 6000 [--backdrop-videos DIR]` — M6 road U-Net (GPU, synthetic data) → models/road_unet/.
 - `python scripts/real_frames.py extract <video> | annotate | eval | proxy <video>` — M6 real frames (annotate → http://127.0.0.1:8002/annotate).
-- `python scripts/sim_run.py ... --perception classical|neural|hybrid` — closed loop with the neural detector.
-- `python scripts/train_driving.py [--expert mpc]` — M7 learned controller (BC/DAgger → PPO) → models/driving/.
-- `python scripts/benchmark.py --no-tune --controllers pid,mpc --learned models/driving/<f>.npz` — fair M7 comparison.
+- FROZEN (D-047): `sim_run.py --perception neural|hybrid`, `train_segmentation.py`, `train_driving.py`, MPC — kept in the repo, not in the live path.
 - Scripts that use multiprocessing must run from a file (Windows spawn), not from stdin.
-- `python scripts/live_server.py --sim [--track-file F] [--learned M.npz]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks, Label); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Per-mat tuning: `--auto-width` (measure at Start) or `--road-width`, `--param` (controller), `--det-param` (detector). Real car: `--car --i-confirm-safe-environment` only with owner approval.
+- `python scripts/live_server.py --sim [--track-file F] [--controller pure_pursuit|pid]` → http://127.0.0.1:8000 — M8 web app (Live Simple/Advanced, Dashboard, Tracks); races → `recordings/races/`. Phone: `--host 0.0.0.0` (prints a token URL). Per-mat tuning: `--auto-width` (measure at Start) or `--road-width`, `--param` (controller), `--det-param` (detector). Real car: `--car --i-confirm-safe-environment` only with owner approval.
+- `--turbo` (live_server) or the Turbo button on the Live page — drive mode of `configs/profiles/race.json`: fastest calculated speed per bend (D-075), for easy, fast tracks.
+- `--smart-turbo` or the Smart turbo button — Turbo that learns the closed track in two laps (D-078, `controllers/track_map.py`); drove 60 s cleanly on easy pink, not with a freshly charged battery.
 - `python scripts/make_pink_mat_track.py <photo> --colour-ref <race>/original.mp4 ...` — pink mat track from a photo.
-- `python scripts/sim_run.py --track-file tracks/pink_mat.json --live-config [--keep-going] [--video]` — the live pink-mat setup in the simulator (measured car).
+- `--profile configs/profiles/pink_v2.json` (live_server and sim_run) — one experiment profile: camera, car raw settings, vehicle model (sim AND controller), latency, cap, perception, controller. Flags override single values; the effective profile is saved per run.
+- `python scripts/sim_run.py --track-file tracks/pink_mat.json --profile configs/profiles/pink_v2.json [--keep-going] [--video]` — the live pink-mat setup in the simulator (`--live-config` = shorthand).
+- `python scripts/vehicle_from_video.py recordings/races/<id>` — turning radius / effective angle / speed per command from a recorded drive (floor visual odometry).
+- `python scripts/oracle_check.py [--left-lock 12,18] [--speeds ...] [--lines centre,best]` — ORACLE feasibility (privileged ground truth, evaluation only, never scored).
+- Draw & Drive (extension, `docs/EXT_DRAW_AND_DRIVE.md`): `python scripts/live_server.py --sim` → http://127.0.0.1:8000/draw — E1, plan and preview only.
+- `python scripts/live_server.py --sim --draw` → http://127.0.0.1:8000 — E3, Go drives the simulated car from a synthetic overhead camera (`--car` refused until E4).
+- `python scripts/drive_eval.py [--n 50] [--seed 7000]` — E3 acceptance batch (~1 min, 12 workers).
+- `python scripts/draw_eval.py [--n 200] [--seed 9000]` — E1 acceptance batch (~1 min, 8 workers).
 - `python -m pytest -q -m e2e` — M8 Playwright smoke tests (installed Chrome/Edge, desktop + phone).

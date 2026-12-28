@@ -1,0 +1,44 @@
+{
+  "schema_version": 1,
+  "status": "PROVISIONAL (3 placements; leave-one-out spread below)",
+  "intrinsics": "configs/camera/xk6401_intrinsics_20261223.json",
+  "folders": [
+    "floor_08_20261223_171330",
+    "floor_15_20261223_171349",
+    "floor_25_20261223_171417"
+  ],
+  "lens_back_mm": 16.5,
+  "height_m": 0.02958,
+  "pitch_up_deg": 5.508,
+  "roll_deg": -0.452,
+  "yaw_per_placement_deg": [
+    -2.97,
+    -5.6,
+    0.25
+  ],
+  "horizon_row_px": 412.7,
+  "horizon_frac": 0.5732,
+  "leave_one_out": [
+    {
+      "left_out": "floor_08_20261223_171330",
+      "height_m": 0.02729,
+      "pitch_up_deg": 6.056,
+      "predicted_m": 0.0908,
+      "true_m": 0.0965
+    },
+    {
+      "left_out": "floor_15_20261223_171349",
+      "height_m": 0.03002,
+      "pitch_up_deg": 5.472,
+      "predicted_m": 0.1723,
+      "true_m": 0.1665
+    },
+    {
+      "left_out": "floor_25_20261223_171417",
+      "height_m": 0.03164,
+      "pitch_up_deg": 4.579,
+      "predicted_m": 0.2454,
+      "true_m": 0.2665
+    }
+  ]
+}

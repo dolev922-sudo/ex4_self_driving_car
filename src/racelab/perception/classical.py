@@ -35,12 +35,12 @@ from racelab.perception.line_trace import TraceParams, trace_mid_range
 @dataclass
 class DetectorParams:
     work_width: int = 960               # image resolution used for the IPM lookup
-    cell_m: float = 0.00325             # ground grid resolution (x0.65 scale fix 2026-12-21, KI-36)
-    x_half_m: float = 0.26
-    z_min_m: float = 0.026
-    z_max_m: float = 0.39
-    seed_z: tuple[float, float] = (0.029, 0.059)
-    seed_x_half_m: float = 0.016
+    cell_m: float = 0.004976             # ground grid resolution (x0.65 scale fix 2026-12-21, KI-36)
+    x_half_m: float = 0.3981
+    z_min_m: float = 0.03981
+    z_max_m: float = 0.5971
+    seed_z: tuple[float, float] = (0.0444, 0.09033)
+    seed_x_half_m: float = 0.0245
     blur_ksize: int = 5
     maha_threshold: float = 20.0        # squared Mahalanobis distance (3 dof)
     cov_reg: float = 6.0                # Lab units² added to the covariance diagonal
@@ -49,7 +49,7 @@ class DetectorParams:
     seed_inlier_update: bool = False    # mats where lines/floor enter the seed patch (office mat,
                                         # KI-41): update only from pixels that already match
     seed_clean_min: float = 0.9         # ... when the seed agreement is below this
-    split_line_max_m: float = 0.02      # thin line inside the road that may be bridged (width-checked)
+    split_line_max_m: float = 0.03062      # thin line inside the road that may be bridged (width-checked)
     marking_max_m: float = 0.0          # row-gap bridging (0 = off: it also bridges solid edge lines)
     close_m: float = 0.0                # morphological close (0 = off, same reason)
     dash_bridge_m: float = 0.0          # join dashed lines along the travel direction (0 = off)
@@ -57,18 +57,39 @@ class DetectorParams:
     # mid-range lines traced in the full-resolution image (D-044): the edge lines and the
     # dashed centre line are followed beyond the near-range scan, so a curve at medium range
     # bends the path and gives a turn cue (kind "line") instead of looking straight
+    # KI-50 (opt-in): keep edge lines as walls on mats whose margin has the road colour.
+    # Cells clearly darker than the learned road (relative to its own brightness and spread, no
+    # fixed colour) are not road within ``line_wall_max_z_m``; enclosed non-road pieces longer than
+    # ``fill_max_len_m`` that start in that range are lines, not dashes, and are not filled.
+    line_walls: bool = False
+    line_dark_k: float = 3.0            # darker than road L mean by k * road L std ...
+    line_dark_min_dl: float = 12.0      # ... and by at least this many L units (OpenCV 0-255)
+    line_wall_max_z_m: float = 0.35     # beyond this the BEV smears lines radially
+    fill_max_len_m: float = 0.05        # dash length 0.03 m on the mats seen so far
+    region_max_z_m: float = 0.0         # > 0: no road beyond this distance (smeared lines leak)
     line_trace: bool = False
     trace_turn_deg: float = 45.0
-    trace_single_max_m: float = 0.15
+    trace_single_max_m: float = 0.2297
     trace_agree_frac: float = 0.35    # >0: dashed centre line seen this often -> seed_component (sim: worse, D-043)
+    # ordered centre path by marching along the middle of the road region (R1-P5, finding E):
+    # follows bends past 90 deg, which a path x(z) cannot describe
+    centre_march: bool = False
+    march_step_m: float = 0.012
+    march_max_turn_deg: float = 45.0     # per step
+    march_len_m: float = 0.40
+    march_min_half_frac: float = 0.30    # stop where the corridor is narrower than this x half width
+    march_max_half_frac: float = 1.6     # ... or wider (the region leaked past a faint line)
+    march_conf_len_m: float = 0.15
+    march_start_z_m: float = 0.12        # continue the edge-fitted path from here (if it reaches)       # march confidence = path length / this (capped at 1)
     seed_component: bool = False        # keep only road cells connected to the patch in front of
                                         # the car: solid lines / kerbs act as walls (KI-41)
-    search_m: float = 0.026              # re-acquire window around the previous centre
+    search_m: float = 0.03981              # re-acquire window around the previous centre
     max_misses: int = 6
-    road_width_init_m: float | None = 0.14   # VERIFIED-USER 0.12-0.16 m (ruler, 2026-12-21)
+    road_width_init_m: float | None = 0.14     # generic prior (SI); a mat's own width comes from
+                                               # auto width or --road-width, never hard-coded
     width_tol: float = 0.45             # accept rows whose width is within ±45 % of prior
-    # plausible road width (owner measured 0.12-0.16 m, 2026-12-21) with margin; None = unbounded
-    road_width_range_m: tuple[float, float] | None = (0.10, 0.20)
+    # plausible road widths (pink mat 0.113-0.124 m measured; class mat open, KI-46); None = unbounded
+    road_width_range_m: tuple[float, float] | None = (0.08, 0.30)
     # auto width (any road): learn the width from the first frames after reset, with no prior,
     # then track it within (0.7w, 1.5w). Inconsistent measurements -> fall back to the above.
     auto_width: bool = False
@@ -84,7 +105,7 @@ class DetectorParams:
     dash_min_px: int = 6                # image pixels (work resolution)
     dash_max_px: int = 4000
     dash_dark_min: float = 25.0         # Lab L below the road colour
-    dash_max_len_m: float = 0.08
+    dash_max_len_m: float = 0.1225
     dash_centre_tol: float = 0.3
     dash_min_count: int = 2
     dash_memory_frames: int = 15        # keep the dashed-line offset this many frames
@@ -93,12 +114,12 @@ class DetectorParams:
     # heading change <= dash_chain_bend_deg per link). Where the chain heading passes
     # dash_turn_deg the road turns sharply: a turn cue (side, distance), and with
     # dash_chain_path the centre path follows the chain beyond the first dash.
-    dash_chain_gap_m: float = 0.07
+    dash_chain_gap_m: float = 0.1072
     dash_chain_bend_deg: float = 60.0
     dash_chain_min: int = 3
     dash_turn_deg: float = 60.0
     dash_chain_path: bool = True
-    dash_chain_extend_m: float = 0.08   # continue the path past the last dash along its heading
+    dash_chain_extend_m: float = 0.1225   # continue the path past the last dash along its heading
     dash_confirm_frames: int = 3        # consecutive frames with dashes before they are used
     dash_max_offset: float = 0.2        # |dashed line - edge centre| <= this * width
     # stand-alone dash tracker (D-046, perception/dash_tracker.py): when its chain has at least
@@ -106,7 +127,39 @@ class DetectorParams:
     # the centre path and its turn is a cue of kind "chain"
     dash_track: bool = False
     dash_track_min: int = 3
-    dash_track_agree: float = 0.6       # |dash path - road path| at z 0.08 <= this * width
+    dash_track_agree: float = 0.6       # |dash path - road path| at z 0.12 <= this * width
+    # dash tracker chaining (DashParams); defaults = the old behaviour
+    dash_link_dir_weight: float = 0.5   # trust the dash positions over one dash's slant (0.85)
+    dash_similar_len: float = 0.0       # linked dashes within this length factor (1.8); 0 = off
+    dash_max_bend_deg: float = 50.0
+    dash_split: bool = False            # split merged dash blobs (DashParams.split_thresholds)
+    dash_near_close_px: int = 0         # find dashes right in front of the car (DashParams.near_close_px)
+    dash_path_memory: bool = False      # chain start follows the previous path (DashParams.path_memory)
+    dash_trust_frames: int = 0          # > 0: a chain tracked this many frames in a row is used even if
+                                        # the road region disagrees (it leaks where the margin or the
+                                        # infield has the road colour); needs dash_path_memory
+    dash_short_chain: int = 0           # > 0: a chain tracked for dash_trust_frames may have only this
+                                        # many dashes (U-turns) instead of dash_track_min
+    dash_short_conf: float = 0.4        # confidence of such a short chain
+    # > 0: for this many frames after the dash path was used, a frame without it is reported as "no
+    # lane" instead of falling back to the road region: in a U-turn the dashes leave the view for a
+    # moment and the region leaks over the edge line onto a margin of the same colour. The
+    # controller then finishes the turn on its memory.
+    dash_hold_frames: int = 0
+    dash_side_colour: float = 0.0       # drop marks on a surface border (DashParams.side_colour_max)
+    dash_side_light: float = 0.0        # ... by brightness, for a white mat (DashParams.side_light_min)
+    dash_min_contrast: float = 0.0      # > 0: DashParams.min_contrast (link_contrast 0.4 of it): on a white mat faint
+                                        # pencil lines beside the dashes were chained (standing car, 2026-12-24)
+    dash_min_width_m: float = 0.0       # DashParams.min_width_m
+    dash_back_fill: bool = False        # add dashes nearer than the chain's first (DashParams.back_fill)
+    dash_path_memory_m: float = 0.0     # > 0: remember the shape of the dash path and move it with the
+    dash_memory_tol_m: float = 0.0      # > 0: a chain found again must start this close to the remembered path
+                                        # car, up to this distance driven without seeing it (path_memory.py)
+    dash_path_yaw_gain: float = 1.0     # PathMemoryParams.yaw_gain
+    dash_motion_edges: bool = False     # PathMemoryParams.edge_aware (speed measured right on a plain mat)
+    dash_exit_keep: bool = False        # an unconfirmed chain cannot clear that side (DashParams.exit_keep)
+    dash_surface_rel: float = 0.0       # drop marks on another ground (DashParams.surface_rel)
+    dash_exit_frames: int = 0           # no new chain on the other side (DashParams.exit_side_frames)
     dash_min_aspect: float = 2.0        # a dash is elongated ...
     dash_max_angle_deg: float = 35.0    # ... along the road direction
     open_other_k: float = 0.35
@@ -118,8 +171,8 @@ class DetectorParams:
     min_points: int = 8
     track_gain: float = 0.6
     min_valid_conf: float = 0.25        # below -> estimate flagged invalid (orange in overlay)
-    max_step_m: float = 0.0078          # centre jump between adjacent rows -> another road: stop
-    outlier_m: float = 0.013             # robust fit: residual beyond this is rejected
+    max_step_m: float = 0.01194          # centre jump between adjacent rows -> another road: stop
+    outlier_m: float = 0.0199             # robust fit: residual beyond this is rejected
     ridge_quadratic: float = 0.5        # penalty on the (normalized) quadratic term
 
 
@@ -137,9 +190,22 @@ class LaneEstimate:
     # sharp-turn cue (D-040): (+1 right / -1 left, ground z in metres where the road starts to
     # open to that side - one edge line ends while the other continues), or None
     turn_hint: tuple[int, float] | None = None
-    # dashed centre line near the car (D-046, dash tracker): (x at z 0.06 m, heading deg + right,
+    # dashed centre line near the car (D-046, dash tracker): (x at z 0.09 m, heading deg + right,
     # dashes in the chain), or None
     centre_line: tuple[float, float, int] | None = None
+    # remembered dash path (N,2) from the car onwards, moved with the car (path_memory.py). It is no
+    # observation: ``valid`` stays False while the line itself is out of view
+    memory_xz: np.ndarray | None = None
+    travel_m: float | None = None        # distance driven so far, measured from the floor
+    turned_rad: float | None = None      # heading change so far (+ = right), measured from the floor
+
+    def controller_extra(self) -> dict:
+        """Optional controller inputs, only those that exist (nothing when the memory is off)."""
+        return {k: v for k, v in (("memory_xz", self.memory_xz), ("travel_m", self.travel_m),
+                                 ("turned_rad", self.turned_rad)) if v is not None}
+    # BEV road region for controllers that read it directly (arc controller, D-054):
+    # (mask uint8 rows=z cols=x, valid bool same shape, x0, z0, cell) in camera ground metres
+    road_grid: tuple | None = None
 
 
 class ClassicalLaneDetector:
@@ -156,8 +222,33 @@ class ClassicalLaneDetector:
         self._dtrack = None
         if p.dash_track:
             from racelab.perception.dash_tracker import DashParams, DashTracker
-            self._dtrack = DashTracker(camera, DashParams())
+            self._dtrack = DashTracker(camera, DashParams(link_dir_weight=p.dash_link_dir_weight,
+                                                          similar_len_factor=p.dash_similar_len,
+                                                          max_bend_deg=p.dash_max_bend_deg,
+                                                          split_thresholds=(1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
+                                                          if p.dash_split else (),
+                                                          near_close_px=p.dash_near_close_px,
+                                                          path_memory=p.dash_path_memory,
+                                                          min_chain_tracked=p.dash_short_chain,
+                                                          exit_side_frames=p.dash_exit_frames,
+                                                          exit_keep=p.dash_exit_keep,
+                                                          surface_rel=p.dash_surface_rel,
+                                                          memory_tol_m=p.dash_memory_tol_m,
+                                                          side_colour_max=p.dash_side_colour,
+                                                          side_light_min=p.dash_side_light,
+                                                          back_fill=p.dash_back_fill,
+                                                          min_width_m=p.dash_min_width_m,
+                                                          **({"min_contrast": p.dash_min_contrast,
+                                                              "link_contrast": 0.4 * p.dash_min_contrast}
+                                                             if p.dash_min_contrast > 0 else {})))
+        self._last_chain: list = []
+        self._pmem = None
+        if self.p.dash_path_memory_m > 0:
+            from racelab.perception.path_memory import PathMemory, PathMemoryParams
+            self._pmem = PathMemory(self.cam, PathMemoryParams(
+                max_blind_m=self.p.dash_path_memory_m, yaw_gain=self.p.dash_path_yaw_gain, edge_aware=self.p.dash_motion_edges))
         self._dash_off: float | None = None
+        self._dash_gap = 10 ** 6            # frames since the dash path was last used
         self._dash_t = 0
         self._dash_hits = 0
         self._dash_frames = 0
@@ -225,6 +316,30 @@ class ClassicalLaneDetector:
 
     # ------------------------------------------------------------------ detect
     def detect(self, image_bgr: np.ndarray) -> LaneEstimate:
+        self._last_chain = []
+        if self._pmem is not None:
+            self._pmem.advance(image_bgr)
+            if self._dtrack is not None:
+                P = self._pmem.ahead()
+                self._dtrack.memory = None if P is None else (P, self._pmem.blind_m)
+        est = self._detect(image_bgr)
+        if self._pmem is not None:
+            p_first = self._pmem.p.first_frames
+            ch, seen = est.debug.get("dash_track") if est.debug else None, None
+            need = 2 if self._pmem.path is not None else p_first
+            if ch and ch[1] and self._dtrack.tracked >= need and len(self._last_chain) >= 2:
+                seen = np.array([(c.x, c.z) for c in self._last_chain])
+            est.memory_xz = self._pmem.finish(seen)
+            est.travel_m = self._pmem.travel_m
+            est.turned_rad = self._pmem.turned_rad
+        m = est.debug.get("mask") if est.debug else None
+        if m is not None and getattr(self, "_valid", None) is not None and m.shape == self._valid.shape:
+            dark = getattr(self, "_dark", None)
+            est.road_grid = (m, self._valid, float(self.xs[0]), float(self.zs[0]), float(self.p.cell_m),
+                             dark if dark is not None and dark.shape == m.shape else None)
+        return est
+
+    def _detect(self, image_bgr: np.ndarray) -> LaneEstimate:
         p = self.p
         H0, W0 = image_bgr.shape[:2]
         W = p.work_width
@@ -256,6 +371,19 @@ class ClassicalLaneDetector:
             d2[valid] = self._maha(lab[valid], self._mu, self._cov)
             colour = (d2 < p.maha_threshold).astype(np.uint8)
         mask = colour if nn_bev is None else self._fuse_masks(colour, seed_ok, nn_bev)
+        self._dark = None
+        if self._mu is not None:
+            # line cells for the lane memory (D-055): clearly darker than the learned road,
+            # relative to its own brightness and spread (no fixed colour)
+            sl_ = float(np.sqrt(max(self._cov[0, 0], 1e-6)))
+            thr_ = float(self._mu[0]) - max(p.line_dark_k * sl_, p.line_dark_min_dl)
+            self._dark = (valid & (lab[..., 0] < thr_)).astype(np.uint8)
+        if p.line_walls and self._mu is not None and mask is not None:
+            sl = float(np.sqrt(max(self._cov[0, 0], 1e-6)))
+            thr = float(self._mu[0]) - max(p.line_dark_k * sl, p.line_dark_min_dl)
+            near = (self.zs <= p.line_wall_max_z_m)[:, None]
+            mask = mask.copy()
+            mask[valid & near & (lab[..., 0] < thr)] = 0
         if nn_bev is not None:
             seed_ok = True       # the colour seed is only a helper when a network is used
         mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
@@ -271,8 +399,14 @@ class ClassicalLaneDetector:
             dark = cv2.morphologyEx(dark, cv2.MORPH_CLOSE, np.ones((kb | 1, 1), np.uint8))
             mask = (mask & (1 - dark)).astype(np.uint8)
         holes = mask.copy()
-        mask = _fill_enclosed(mask, valid)
+        if p.line_walls:
+            mask = _fill_enclosed(mask, valid, max_len=int(round(p.fill_max_len_m / p.cell_m)),
+                                  near_rows=int(np.searchsorted(self.zs, p.line_wall_max_z_m)))
+        else:
+            mask = _fill_enclosed(mask, valid)
         mask &= valid.astype(np.uint8)
+        if p.region_max_z_m > 0:
+            mask[self.zs > p.region_max_z_m, :] = 0
         dashes = self._find_dashes_image(small_raw) if (p.dash_weight > 0 and self._mu is not None) else []
         if p.seed_component or (p.seed_component_auto_frames > 0
                                 and self._dash_frames >= p.seed_component_auto_frames):
@@ -351,9 +485,35 @@ class ClassicalLaneDetector:
             # no road fit: the dashed line alone can still give the path
             dres0 = self._dtrack.update(image_bgr)
             self._dres_pre = dres0
-            if dres0.path is not None and len(dres0.chain) >= p.dash_track_min:
+            if self._chain_usable(dres0):
                 center_x = np.interp(self.zs, dres0.path[:, 1], dres0.path[:, 0]) \
                     if np.all(np.diff(dres0.path[:, 1]) > 0) else np.full(self.zs.shape, dres0.path[1, 0])
+        march = None
+        self._march_leak = False
+        if p.centre_march:
+            st_, near_ = None, None
+            pa_ = np.asarray(pts) if len(pts) else np.zeros((0, 2))
+            if len(pa_):
+                z1 = p.march_start_z_m
+                sel = pa_[(pa_[:, 1] >= z1 - 0.06) & (pa_[:, 1] <= z1 + 0.01)]
+                if len(sel) >= 5 and np.ptp(sel[:, 1]) > 0.02:
+                    # raw row-scan centres close to the car (before the global quadratic fit,
+                    # which is already wrong at turn entries)
+                    b, a0 = np.polyfit(sel[:, 1], sel[:, 0], 1)
+                    st_ = (float(b * z1 + a0), float(z1), float(np.arctan(b)))
+                    zn = self.zs[(self.zs >= sel[:, 1].min()) & (self.zs < z1)][::3]
+                    near_ = np.stack([b * zn + a0, zn], 1)
+            march = self._march_centre(mask, st_, near_ if st_ is not None else None)
+            if march is None and st_ is not None:
+                march = self._march_centre(mask)
+        if march is not None:
+            # a path that keeps a road-wide corridor is evidence in its own right; the row-count
+            # confidence above is low in every sharp turn (few BEV rows contain road)
+            m_len = float(np.sum(np.hypot(*np.diff(march, axis=0).T)))
+            conf = max(conf, min(1.0, m_len / p.march_conf_len_m) * (1.0 if seed_ok else 0.5))
+        if center_x is None and march is not None and conf >= p.min_valid_conf:
+            center_x = np.full(self.zs.shape, float(march[0, 0]))   # placeholder: the march is the path
+            fitted = center_x
         if center_x is None:
             return self._empty(seed_ok, scale, W0, H0, conf=self._track_conf,
                                debug={"mask": mask, "bev": bev, "seed_frac": seed_frac, "n_points": len(pts)})
@@ -397,15 +557,18 @@ class ClassicalLaneDetector:
         if self._dtrack is not None:
             dres = getattr(self, "_dres_pre", None) or self._dtrack.update(image_bgr)
             self._dres_pre = None
-            if dres.path is not None and len(dres.chain) >= p.dash_track_min:
+            self._last_chain = list(dres.chain)
+            if self._chain_usable(dres):
                 w = self._width or 0.07
                 road_ok = fitted is not None and conf >= p.min_valid_conf
                 agree = True
                 if road_ok and len(cxz):
-                    xr = float(np.interp(0.08, cxz[:, 1], cxz[:, 0]))
-                    xd = float(np.interp(0.08, dres.path[:, 1], dres.path[:, 0])) \
+                    xr = float(np.interp(0.12, cxz[:, 1], cxz[:, 0]))
+                    xd = float(np.interp(0.12, dres.path[:, 1], dres.path[:, 0])) \
                         if np.all(np.diff(dres.path[:, 1]) > 0) else float(dres.path[1, 0])
                     agree = abs(xr - xd) <= p.dash_track_agree * w
+                    if p.dash_trust_frames > 0 and self._dtrack.tracked >= p.dash_trust_frames:
+                        agree = True
                 if agree:
                     dash_used = True
                     pts_d, seg, prev = dres.path, [], dres.path[0]
@@ -416,11 +579,20 @@ class ClassicalLaneDetector:
                         prev = q
                     cxz = np.concatenate(seg, axis=0)
                     if dres.turn is not None:
-                        dt_ = (dres.turn[0], dres.turn[1], "chain")
+                        dt_ = (dres.turn[0], dres.turn[1], "chain") if dres.arc is None else \
+                            (dres.turn[0], dres.turn[1], "chain", dres.arc[1], dres.arc[2])
                         th = self._turn_hint
                         if th is None or th[0] != dt_[0] or dt_[1] < th[1]:
                             self._turn_hint = dt_
                     conf = max(conf, dres.confidence)
+                    if len(dres.chain) < p.dash_track_min:
+                        conf = max(conf, p.dash_short_conf)
+        if march is not None:
+            cxz = march
+        self._dash_gap = 0 if dash_used else self._dash_gap + 1
+        if not dash_used and self._dash_gap <= p.dash_hold_frames:
+            fitted, conf = None, 0.0
+            self._track_conf = 0.0
         u, v = self.cam.ground_to_image(cxz[:, 0], cxz[:, 1], W0, H0)
         c_px = np.stack([u, v], axis=1)
 
@@ -445,13 +617,101 @@ class ClassicalLaneDetector:
                    "dash_track": None if dres is None else (len(dres.chain), dash_used, dres.turn)},
             turn_hint=self._turn_hint, centre_line=self._centre_line(dres))
 
+    def _chain_usable(self, dres) -> bool:
+        """Enough dashes for a path; a chain tracked over frames may be shorter (dash_short_chain)."""
+        p = self.p
+        if dres.path is None:
+            return False
+        if len(dres.chain) >= p.dash_track_min:
+            return True
+        return (p.dash_short_chain > 0 and p.dash_trust_frames > 0
+                and self._dtrack.tracked >= p.dash_trust_frames
+                and len(dres.chain) >= p.dash_short_chain)
+
+    def _march_centre(self, mask: np.ndarray, start: tuple[float, float, float] | None = None,
+                      near: np.ndarray | None = None) -> np.ndarray | None:
+        """Ordered centre path (x, z) along the ridge of the road region's distance transform.
+
+        From the middle of the seed patch, step ``march_step_m`` at a time towards the point of
+        the road region farthest from its edges, within +-``march_max_turn_deg`` of the current
+        heading (small turns preferred). Stops where the corridor gets too narrow (road ends, view
+        edge) or after ``march_len_m``. None if shorter than 3 steps."""
+        p = self.p
+        dt = cv2.distanceTransform(mask.astype(np.uint8), cv2.DIST_L2, 3)
+        nz, nx = dt.shape
+        x0, z0 = float(self.xs[0]), float(self.zs[0])
+        c = p.cell_m
+        half = 0.5 * (self._width or p.road_width_init_m)
+        stop_dt = p.march_min_half_frac * half / c
+        leak_dt = p.march_max_half_frac * half / c
+
+        def dt_at(x, z):
+            j, i = (x - x0) / c, (z - z0) / c
+            if not (0 <= i < nz - 1 and 0 <= j < nx - 1):
+                return -1.0
+            i0, j0 = int(i), int(j)
+            a, b = i - i0, j - j0
+            return float((1 - a) * ((1 - b) * dt[i0, j0] + b * dt[i0, j0 + 1])
+                         + a * ((1 - b) * dt[i0 + 1, j0] + b * dt[i0 + 1, j0 + 1]))
+
+        if start is not None:
+            # from the edge-fitted path (accurate near the car, where a centre dash touching the
+            # view edge splits the region into two lanes)
+            x, z, th = start
+            if dt_at(x, z) < stop_dt:
+                return None
+            pts = [(float(q[0]), float(q[1])) for q in (near if near is not None else [])] + [(x, z)]
+        else:
+            zi0, zi1 = np.searchsorted(self.zs, p.seed_z)
+            xi0, xi1 = np.searchsorted(self.xs, [-p.seed_x_half_m * 2, p.seed_x_half_m * 2])
+            zi = (zi0 + zi1) // 2
+            row = dt[zi, xi0:xi1]
+            if row.size == 0 or row.max() < stop_dt:
+                return None
+            x, z = float(self.xs[xi0 + int(np.argmax(row))]), float(self.zs[zi])
+            th = 0.0                               # heading from +z towards +x
+            pts = [(x, z)]
+        r = p.march_step_m
+        phis = np.radians(np.arange(-p.march_max_turn_deg, p.march_max_turn_deg + 1e-9, 5.0))
+        n = int(p.march_len_m / r)
+        for _ in range(n):
+            best, bphi = -1.0, 0.0
+            for ph in phis:
+                a = th + ph
+                v = dt_at(x + r * np.sin(a), z + r * np.cos(a)) - 0.004 * abs(np.degrees(ph))
+                if v > best:
+                    best, bphi = v, ph
+            if best > leak_dt:
+                self._march_leak = True            # the region leaked: no trustworthy path here
+                break
+            if best < stop_dt:
+                break
+            th += bphi
+            x, z = x + r * np.sin(th), z + r * np.cos(th)
+            if z < 0.0:
+                break
+            pts.append((x, z))
+        if len(pts) < 4:
+            return None
+        a = np.asarray(pts)
+        if len(a) >= 5:                             # light smoothing (ragged mask edges)
+            k = np.array([1, 2, 3, 2, 1], float) / 9
+            sm = np.stack([np.convolve(np.pad(a[:, i], 2, mode="edge"), k, "valid") for i in (0, 1)], 1)
+            sm[0] = a[0]
+            a = sm
+        seg = [a[:1]]
+        for q0, q1 in zip(a[:-1], a[1:]):
+            k = max(1, int(np.hypot(*(q1 - q0)) / c))
+            seg.append(q0 + (q1 - q0) * (np.arange(1, k + 1)[:, None] / k))
+        return np.concatenate(seg, axis=0)
+
     def _centre_line(self, dres) -> tuple[float, float, int] | None:
         if dres is None or dres.path is None or len(dres.chain) < 2:
             return None
         f = dres.chain[0]
-        if f.z > 0.14:
+        if f.z > 0.21:
             return None
-        k = (f.z - 0.06) / max(f.az, 0.3)
+        k = (f.z - 0.09) / max(f.az, 0.3)
         return (float(f.x - f.ax * k), float(np.degrees(np.arctan2(f.ax, f.az))), len(dres.chain))
 
     # hooks for the neural / hybrid detector (M6, perception/neural.py)
@@ -901,8 +1161,13 @@ def _seed_component(mask: np.ndarray, zi0: int, zi1: int, xi0: int, xi1: int) ->
     return np.isin(lab, keep).astype(np.uint8)
 
 
-def _fill_enclosed(mask: np.ndarray, valid: np.ndarray) -> np.ndarray:
-    """Non-road blobs surrounded by road (not touching the grid edge or invalid area)."""
+def _fill_enclosed(mask: np.ndarray, valid: np.ndarray, max_len: int = 0,
+                   near_rows: int = 0) -> np.ndarray:
+    """Non-road blobs surrounded by road (not touching the grid edge or invalid area).
+
+    With ``max_len`` > 0, blobs whose bounding box is longer than ``max_len`` cells and that start
+    in the first ``near_rows`` rows are kept (edge-line pieces, KI-50); dashes are filled.
+    """
     inv = ((mask == 0) | ~valid).astype(np.uint8)
     n, lab, stats, _ = cv2.connectedComponentsWithStats(inv, connectivity=4)
     nz, nx = mask.shape
@@ -913,5 +1178,7 @@ def _fill_enclosed(mask: np.ndarray, valid: np.ndarray) -> np.ndarray:
             continue
         x, y, w, h, _a = stats[i]
         if x > 0 and y > 0 and x + w < nx and y + h < nz:
+            if max_len > 0 and max(w, h) > max_len and y < near_rows:
+                continue
             out[lab == i] = 1
     return out

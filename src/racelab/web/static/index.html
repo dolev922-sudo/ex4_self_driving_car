@@ -3,19 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
+  <meta name="theme-color" content="#14181f">
   <title>racelab · Live</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=2">
 </head>
 <body class="simple">
   <header>
-    <h1>racelab <span class="muted">Live</span></h1>
-    <span id="plant" class="pill" data-testid="plant">…</span>
-    <span id="state" class="pill state" data-testid="state">…</span>
-    <span id="conn" class="pill">connecting</span>
-    <span id="rec" class="pill rec" hidden>● REC</span>
+    <a class="brand"></a>
+    <h1 class="sr">Live</h1>
     <nav class="nav" data-nav="live"></nav>
-    <button id="ui-mode" class="pill toggle" data-testid="ui-mode" title="Simple / Advanced view">Advanced</button>
+    <div class="bar-end">
+      <span id="conn" class="pill">connecting</span>
+      <span id="rec" class="pill rec" hidden>● REC</span>
+      <span id="plant" class="pill" data-testid="plant">…</span>
+      <span id="state" class="pill state" data-testid="state">…</span>
+      <button id="ui-mode" class="toggle" data-testid="ui-mode" title="Simple / Advanced view">Advanced</button>
+    </div>
   </header>
 
   <main class="live">
@@ -38,10 +41,13 @@
         <button id="disarm" data-testid="stop">Stop</button>
       </div>
       <button id="ack" title="Acknowledge a latched fault / E-stop" data-testid="ack">Acknowledge</button>
-      <div class="row two">
-        <button id="mode-auto" class="seg" data-testid="mode-auto">Autonomous</button>
-        <button id="mode-manual" class="seg" data-testid="mode-manual">Manual</button>
+      <div class="segmented">
+        <button id="mode-auto" data-testid="mode-auto">Autonomous</button>
+        <button id="mode-manual" data-testid="mode-manual">Manual</button>
       </div>
+
+      <div id="drive-modes" class="segmented" role="group" aria-label="Drive mode" data-testid="drive-modes" hidden></div>
+      <p id="track-state" data-testid="track-state" style="margin:0;font-size:.85rem;opacity:.75" hidden></p>
 
       <div id="joy-wrap" class="joy-wrap">
         <div id="joy" class="joy" data-testid="joystick" aria-label="Manual joystick: drag; or keys W/A/S/D">
@@ -74,7 +80,7 @@
       <p id="msg" class="msg" role="status" data-testid="msg"></p>
     </aside>
   </main>
-  <script type="module" src="/static/nav.js"></script>
-  <script type="module" src="/static/app.js"></script>
+  <script type="module" src="/static/nav.js?v=2"></script>
+  <script type="module" src="/static/app.js?v=6"></script>
 </body>
 </html>
