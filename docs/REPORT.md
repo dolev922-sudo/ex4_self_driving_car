@@ -17,7 +17,7 @@ The car drives itself around printed tracks using only its own Wi-Fi camera. The
 | Pink mat with two tight U-turns | `pink_u` | `20261224_174448_car` | 1 | ~37 s from standing start |
 
 How laps are timed: there is no timing gate. A lap is the time until the camera shows the same view again (image
-correlation), about ±0.3 s. The times of the listed races except `192121` were re-checked for this report with a second script.
+correlation), about ±0.3 s. The times of the listed races were re-checked for this report with a second script.
 
 Limits of the evidence:
 - "Inside the lane" was judged from the car's own video. The wheels are not visible in it. The body probably touched an
@@ -25,6 +25,8 @@ Limits of the evidence:
 - Reliability: after the last fix to the drive modes (D-075), all 6 drives on the easy pink mat ran the full 60 s without a fault
   (1 Normal, 3 Turbo, 2 Smart Turbo). Before it, three drives left the mat in a sharp right bend. The U-turn track is **not** reliable: 1 of the last 2 drives,
   after twelve failed ones during development.
+- **The printed class mat (dark road, photo in the assignment) is not solved.** The car was never driven on it. In the simulator, 16 runs with
+  four different settings (2026-12-28) completed no lap; its bends are tighter than on our tracks. An earlier success there used a wrong scale.
 - The three drive modes were driven on the easy pink mat only; the white mat was driven with its own profiles.
 
 ## 2. How it works
@@ -73,10 +75,25 @@ general settings, not the later mat profiles.
 
 The learned driver and the network stay in the repository as experiments; the web app does not offer them.
 
-## 5. Recorded real videos
+## 5. Benchmark on real videos
 
+**Real races**, measured live while driving:
+
+| Race | Frames | Lane detected | Detection time, median / 95 % | Control rate, median |
+|---|---|---|---|---|
+| `20261227_192905` Smart Turbo | 1431 | 99.6 % | 30 / 48 ms | 28 Hz |
+| `20261227_181816` Turbo | 1305 | 98.5 % | 39 / 54 ms | 24 Hz |
+| `20261227_174822` Normal | 1399 | 100 % | 35 / 50 ms | 25 Hz |
+| `20261224_192121` white mat | 1413 | 99.9 % | 31 / 48 ms | 27 Hz |
+| `20261224_184400` white mat | 1387 | 99.9 % | 35 / 51 ms | 26 Hz |
+| `20261224_174448` U-turns | 1377 | 93.0 % | 35 / 47 ms | 25 Hz |
+
+"Detected" means the detector was sure of a lane, not that a person checked every frame. The target of 40 ms (95 %) was missed, the target of
+20 control steps per second was met in the median. New versions were first replayed on recorded races (`scripts/replay_controller.py`) before being driven.
+
+**Videos supplied with the assignment** (class mat):
 `scripts/process_video.py` draws the overlay on any recorded FPV video and writes one CSV row per frame. On two real videos: 712 of 712
-and 736 of 736 frames, detection 5.4 ms per frame (95th percentile).
+and 736 of 736 frames, detection 5.4 and 5.5 ms per frame (95 %, an earlier and simpler detector). The line is good on straights; in several sharp bends the detector is unsure or wrong.
 
 ## 6. Web application
 
@@ -88,7 +105,7 @@ Browser tests run it at desktop and phone size; it was not tried on a physical p
 
 Each race folder holds `original.mp4`, `overlay.mp4`, `race.csv` (`time,frame,wheel,speed`, one row per video frame), `telemetry.csv` and
 `meta.json` (all settings). The camera delivers 22–25 frames/s. No frame was dropped by the recorder in the races above.
-Videos are too large for Git and are handed in separately (`scripts/export_race.py`).
+The CSV files are in [`media/races`](media/races). Videos are too large for Git and are handed in separately (`scripts/export_race.py`).
 
 ## 8. What did not work, and what we learned
 
@@ -100,4 +117,4 @@ Videos are too large for Git and are handed in separately (`scripts/export_race.
 - **Braking by cutting the throttle** was jerky and was removed.
 - **More speed in Smart Turbo** (version 2) was not faster in its one drive.
 
-Open: reliability on the U-turn track, driving it the other way round (tight left turns, the car's weak side), and an independent lap timer.
+Open: the printed class mat, reliability on the U-turn track, driving it the other way round (tight left turns, the car's weak side), and an independent lap timer.
