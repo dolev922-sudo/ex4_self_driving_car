@@ -13,6 +13,18 @@
       "port": 8000
     },
     {
+      "name": "draw-sim",
+      "runtimeExecutable": ".venv\\Scripts\\python.exe",
+      "runtimeArgs": [
+        "scripts/live_server.py",
+        "--sim",
+        "--draw",
+        "--port",
+        "8000"
+      ],
+      "port": 8000
+    },
+    {
       "name": "track-studio",
       "runtimeExecutable": ".venv\\Scripts\\python.exe",
       "runtimeArgs": [

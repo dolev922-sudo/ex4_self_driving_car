@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#14181f">
+  <title>racelab · Draw &amp; Drive</title>
+  <link rel="stylesheet" href="/static/style.css?v=2">
+  <link rel="stylesheet" href="/static/draw.css?v=4">
+</head>
+<body>
+  <header>
+    <a class="brand"></a>
+    <h1 class="sr">Draw &amp; Drive</h1>
+    <nav class="nav" data-nav="draw"></nav>
+    <div class="bar-end">
+      <span id="note" class="pill" data-testid="sim-note" title="This page plans and simulates. It cannot move the real car.">Simulation only</span>
+      <span id="state" class="pill state" data-testid="state" hidden></span>
+    </div>
+  </header>
+
+  <main class="draw">
+    <section class="stage">
+      <div class="toolbar">
+        <div class="segmented" role="group" aria-label="Tool">
+          <button id="tool-draw" class="active" aria-pressed="true" data-testid="tool-draw">Draw</button>
+          <button id="tool-target" aria-pressed="false" data-testid="tool-target">Target</button>
+          <button id="tool-move" aria-pressed="false" data-testid="tool-move">Move car</button>
+        </div>
+        <p id="hint" class="muted small"></p>
+        <div class="end">
+          <button id="undo" disabled data-testid="undo">Undo</button>
+          <button id="clear" disabled data-testid="clear">Clear</button>
+        </div>
+      </div>
+      <div class="board">
+        <img id="video" alt="Drive area from above, live" hidden data-testid="video">
+        <canvas id="cv" data-testid="canvas" aria-label="Drive area seen from above. Draw a path that starts at the car."></canvas>
+      </div>
+      <ul class="legend small muted" aria-label="Path colours">
+        <li class="green">Can drive</li><li class="yellow">At the limit</li><li class="red">Cannot drive</li>
+        <li id="lg-driven" class="driven" hidden>Driven</li>
+      </ul>
+    </section>
+
+    <aside class="panel">
+      <button id="estop" class="estop" title="E-STOP (Space)" hidden data-testid="estop">E-STOP</button>
+      <div id="verdict" class="verdict" data-level="none" data-testid="verdict" aria-live="polite">
+        <h2 id="v-title" data-testid="verdict-title">Draw a path</h2>
+        <p id="v-sub" class="muted small"></p>
+      </div>
+      <dl id="facts" class="facts" hidden>
+        <div><dt>Length</dt><dd id="f-length" data-testid="length"></dd></div>
+        <div><dt>Time</dt><dd id="f-time" data-testid="time"></dd></div>
+      </dl>
+      <ul id="reasons" class="reasons" data-testid="reasons"></ul>
+      <button id="fix" class="primary" hidden data-testid="fix">Fix it</button>
+      <div id="choice" class="row two" hidden>
+        <button id="keep" class="primary" data-testid="keep">Keep</button>
+        <button id="revert" data-testid="revert">Undo fix</button>
+      </div>
+      <button id="ack" class="primary" hidden data-testid="ack">Acknowledge</button>
+      <div id="go-row" class="row two" hidden>
+        <button id="go" class="go" disabled data-testid="go">Go</button>
+        <button id="stop" disabled data-testid="stop">Stop</button>
+      </div>
+      <button id="play" disabled data-testid="play">Preview drive</button>
+      <p id="msg" class="msg" role="status" data-testid="msg"></p>
+
+      <figure id="fpv-box" class="inset" hidden>
+        <img id="fpv" alt="View from the car" data-testid="fpv">
+        <figcaption class="muted small">Car camera</figcaption>
+      </figure>
+
+      <details>
+        <summary>Settings</summary>
+        <div id="area-row" class="row two">
+          <label class="small">Area width (m) <input id="area-w" type="number" min="0.4" max="5" step="0.1" data-testid="area-w"></label>
+          <label class="small">Area height (m) <input id="area-h" type="number" min="0.4" max="5" step="0.1" data-testid="area-h"></label>
+        </div>
+        <label class="small">Top speed <select id="speed" data-testid="speed"></select></label>
+        <label id="fault-row" class="small" hidden>Test a problem while driving
+          <select id="fault" data-testid="fault">
+            <option value="none">No problem</option>
+            <option value="obstacle">Object in front of the car</option>
+            <option value="cover">Hand over the car</option>
+            <option value="freeze">Overhead video freezes</option>
+            <option value="bump">Overhead camera is bumped</option>
+            <option value="hold">Car is held</option>
+            <option value="fpv_off">Car camera lost</option>
+          </select>
+        </label>
+        <p id="limits" class="muted small"></p>
+      </details>
+    </aside>
+  </main>
+  <script type="module" src="/static/nav.js?v=2"></script>
+  <script type="module" src="/static/draw.js?v=5"></script>
+</body>
+</html>

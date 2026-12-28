@@ -21,6 +21,7 @@ import queue
 import subprocess
 import threading
 import time
+from fractions import Fraction
 from pathlib import Path
 
 import cv2
@@ -34,7 +35,10 @@ TELEMETRY_COLS = ["time", "frame", "wheel", "speed", "steering", "throttle", "co
 
 
 class _VideoWriter:
-    """H.264 MP4 via PyAV (plays in browsers); falls back to OpenCV mp4v without PyAV."""
+    """H.264 MP4 via PyAV (plays in browsers); falls back to OpenCV mp4v without PyAV.
+
+    Every frame keeps its own time (variable frame rate), so 60 s of driving play as 60 s.
+    The OpenCV fallback cannot do that and uses the nominal rate."""
 
     def __init__(self, path: Path, fps: float, size: tuple[int, int]) -> None:
         w, h = size
@@ -45,7 +49,9 @@ class _VideoWriter:
             s = self._av.add_stream("libx264", rate=int(round(fps)))
             cc = s.codec_context
             cc.width, cc.height, cc.pix_fmt = w - w % 2, h - h % 2, "yuv420p"
+            cc.time_base = Fraction(1, 1000)
             cc.options = {"preset": "ultrafast", "crf": "23"}
+            self._pts = -1
             self._stream, self._wh = s, (cc.width, cc.height)
         except Exception:
             if self._av is not None:
@@ -53,13 +59,15 @@ class _VideoWriter:
             self._av = None
             self._cv = cv2.VideoWriter(str(path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
 
-    def write(self, img: np.ndarray) -> None:
+    def write(self, img: np.ndarray, t: float) -> None:
         if self._av is None:
             self._cv.write(img)
             return
         import av
         w, h = self._wh
         frame = av.VideoFrame.from_ndarray(np.ascontiguousarray(img[:h, :w]), format="bgr24")
+        self._pts = max(self._pts + 1, round(t * 1000))          # ms, strictly increasing
+        frame.pts, frame.time_base = self._pts, Fraction(1, 1000)
         for pkt in self._stream.encode(frame):
             self._av.mux(pkt)
 
@@ -155,7 +163,7 @@ class RaceRecorder:
                         h, wd = img.shape[:2]
                         w = _VideoWriter(self.dir / f"{name}.mp4", self.fps, (wd, h))
                         self._writers[name] = w
-                    w.write(img)
+                    w.write(img, t)
             self.meta["frames"] += 1
         self._race.close()
         self._tel.close()

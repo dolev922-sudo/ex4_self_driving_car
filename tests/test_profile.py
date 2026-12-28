@@ -64,3 +64,12 @@ def test_profile_rejects_unknown_vehicle_keys(tmp_path):
     f.write_text(json.dumps(d))
     with pytest.raises(ValueError, match="unknown vehicle keys"):
         Profile.load(f).vehicle_params()
+
+
+def test_white_profile_sets_the_brightness_checks_and_the_pink_ones_do_not():
+    from racelab.profile import Profile
+    w = Profile.load("configs/profiles/white_fast.json")
+    assert w.surface_light_min() > 0 and w.perception()["params"]["dash_side_light"] > 0
+    for name in ("pink_u", "pink_v2_fast"):
+        q = Profile.load(f"configs/profiles/{name}.json")
+        assert q.surface_light_min() == 0 and "dash_side_light" not in q.perception()["params"]

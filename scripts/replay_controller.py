@@ -114,7 +114,8 @@ def main() -> None:
         out = ctrl.step(est.center_xz[:, 0], est.center_xz[:, 1], est.confidence if est.valid else 0.0, t,
                         frame_age_s=age, turn_hint=getattr(est, "turn_hint", None),
                         centre_line=getattr(est, "centre_line", None), road_width=est.road_width_m,
-                        road_grid=getattr(est, "road_grid", None))
+                        road_grid=getattr(est, "road_grid", None),
+                        **(est.controller_extra() if hasattr(est, "controller_extra") else {}))
         tms.append(1000 * (time.perf_counter() - t0))
         latched = (getattr(ctrl, "arc_state", None) == "LOST"
                    or (ctrl.p.fsm and getattr(ctrl, "fsm_state", None) == "LOST")

@@ -7,10 +7,13 @@
     POST /api/arm          {"confirm": true} required for the real car
     POST /api/disarm | /api/estop | /api/ack
     POST /api/mode         {"mode": "auto"|"manual"}
+    POST /api/drive_mode   {"name": "normal"|"turbo"|"smart_turbo"}   (only while the car is stopped)
     POST /api/controller   {"name": "pure_pursuit"|"pid"}   (mpc / learned frozen, D-047 -> 409)
     POST /api/reset        {"new_track": bool, "random_style": bool}   (sim only)
     POST /api/perception   {"mode": "classical"}   (hybrid / neural frozen, D-047 -> 409)
     GET  /studio, /api/studio/*        Track Studio (M5, ``racelab.web.studio``)
+    GET  /draw, /api/draw/*            Draw & Drive planning (extension E1, ``racelab.web.draw``)
+    POST /api/drive/*      Go and simulator helpers of a ``DrawSession`` (extension E3, ``racelab.web.drive``)
     GET  /annotate, /api/annotate/*    real-frame labelling (M6, ``racelab.web.annotate``)
     GET  /dashboard, /api/races|benchmarks|models|system   dashboards (M8)
 
@@ -47,6 +50,8 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
     """``token``: required for state-changing requests when not None (LAN / phone use)."""
     from racelab.web.annotate import create_annotate_router
     from racelab.web.dashboards import create_dashboards_router
+    from racelab.safety.supervisor import SafetyState
+    from racelab.web.draw import create_draw_router
     from racelab.web.studio import TRACKS_DIR, create_studio_router
     app = FastAPI(title="racelab")
     app.state.session = session
@@ -62,9 +67,21 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
             if not token_ok(given):
                 return JSONResponse({"detail": "session token required (open /?token=... from the server log)"},
                                     status_code=401)
-        return await call_next(request)
+        resp = await call_next(request)
+        # after an update never show old pages or scripts from the browser cache
+        if request.url.path.startswith("/static/") or resp.headers.get("content-type", "").startswith("text/html"):
+            resp.headers["Cache-Control"] = "no-cache"
+        return resp
 
     app.include_router(create_studio_router(tracks_dir or TRACKS_DIR))
+    # planning is CPU work in this process: never while the real car drives itself or is driven
+    drawing = getattr(session, "kind", "live") == "draw"
+    app.include_router(create_draw_router(busy=lambda: (drawing or session.plant.kind == "car")
+                                          and session.supervisor.state == SafetyState.ARMED,
+                                          car=session.car if drawing else None))
+    if drawing:
+        from racelab.web.drive import create_drive_router
+        app.include_router(create_drive_router(session))
     app.include_router(create_annotate_router(real_dir))
     app.include_router(create_dashboards_router(races_dir, bench_dir))
 
@@ -86,6 +103,8 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
             resp = RedirectResponse("/", status_code=303)
             resp.set_cookie(TOKEN_COOKIE, q, httponly=True, samesite="strict")
             return resp
+        if drawing:                     # this server drives drawn paths, not lanes
+            return RedirectResponse("/draw", status_code=303)
         return FileResponse(STATIC / "index.html")
 
     app.mount("/static", StaticFiles(directory=STATIC), name="static")
@@ -98,9 +117,11 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
     async def status():
         s = session.status()
         s["controllers"] = session.controller_names()
+        s["drive_modes"] = session.drive_modes() if hasattr(session, "drive_modes") else ["normal"]
         from racelab.live.session import PERCEPTION_MODES
         s["perception_modes"] = list(PERCEPTION_MODES)
         s["plant"] = session.plant.kind
+        s["session"] = "draw" if drawing else "live"
         s["token_required"] = token is not None
         return JSONResponse(s)
 
@@ -157,6 +178,18 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
             raise HTTPException(409, str(e)) from e
         return {"controller": session.controller.name}
 
+    @app.post("/api/drive_mode")
+    async def drive_mode(body: dict = Body(...)):
+        if not hasattr(session, "set_drive_mode"):
+            raise HTTPException(400, "this session has no drive modes")
+        try:
+            session.set_drive_mode(body.get("name", ""))
+        except ValueError as e:
+            raise HTTPException(400, f"unknown drive mode {e}") from e
+        except RuntimeError as e:
+            raise HTTPException(409, str(e)) from e
+        return {"drive_mode": session.cfg.drive_mode, "max_throttle": session.cfg.max_throttle}
+
     @app.post("/api/reset")
     async def reset(body: dict = Body(default={})):
         if session.plant.kind != "sim":
@@ -199,6 +232,8 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
                 msg = json.loads(await sock.receive_text())
                 if msg.get("type") == "joystick" and may_drive:
                     session.joystick(float(msg.get("steering", 0.0)), float(msg.get("throttle", 0.0)))
+                elif msg.get("type") == "alive" and may_drive and drawing:
+                    session.page_alive(id(sock))
                 elif msg.get("type") == "estop":
                     session.estop()
         except (WebSocketDisconnect, RuntimeError):
@@ -206,5 +241,7 @@ def create_app(session: LiveSession, manage_lifecycle: bool = True, tracks_dir: 
         finally:
             task.cancel()
             session.joystick(0.0, 0.0)   # a closed page never leaves a throttle behind
+            if drawing:
+                session.page_closed(id(sock))
 
     return app

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import sys
 import time
 from dataclasses import asdict
@@ -94,10 +95,16 @@ def main() -> None:
                     help="override a ControllerParams field (as live_server --param)")
     ap.add_argument("--det-param", action="append", default=[], metavar="NAME=VALUE",
                     help="override a DetectorParams field (as live_server --det-param)")
+    ap.add_argument("--plant-param", action="append", default=[], metavar="NAME=VALUE",
+                    help="override a VehicleParams field of the SIMULATED car only; the controller keeps the "
+                         "profile's model (measured mismatch: speed, actuator lag)")
     ap.add_argument("--max-throttle", type=float, default=None,
                     help="throttle cap (default: 1.0 with --controller, else 0.5); live used 0.5")
     ap.add_argument("--road-width", type=float, default=None, help="detector road width (as live_server)")
     ap.add_argument("--step-log", default=None, help="write a per-frame JSON log (diagnostics)")
+    ap.add_argument("--start-s", type=float, default=0.0, help="start this far along the centre line (m)")
+    ap.add_argument("--start-lateral", type=float, default=None, help="start this far right of the line (m)")
+    ap.add_argument("--start-heading", type=float, default=None, help="start turned left by this (deg)")
     ap.add_argument("--keep-going", action="store_true",
                     help="do not stop at the first departure (the real car keeps going until it stops itself)")
     ap.add_argument("--throttle-dead-zone", type=float, default=None,
@@ -198,12 +205,17 @@ def main() -> None:
         if a.vehicle == "measured" and prof is None:
             from racelab.simulation.vehicle import xk6401_measured
             vp = xk6401_measured()
+        if a.plant_param:
+            from dataclasses import replace
+            from racelab.simulation.vehicle import VehicleParams
+            vp = replace(vp or VehicleParams(), **{k: float(v) for k, v in (x.split("=", 1) for x in a.plant_param)})
         env = SimEnv(tr, cam, vehicle=vp, config=cfg, seed=seed,
                      artifacts=CameraArtifacts.off() if a.no_artifacts else None)
         slog = [] if a.step_log else None
         mt = a.max_throttle if a.max_throttle is not None else (1.0 if ctrl is not None else 0.5)
         r = run_episode(env, max_time=a.time, target_laps=a.laps, controller=ctrl, det_params=dp,
-                        stop_on_departure=not a.keep_going, step_log=slog,
+                        stop_on_departure=not a.keep_going, step_log=slog, s0=a.start_s, lateral=a.start_lateral,
+                        heading=None if a.start_heading is None else math.radians(a.start_heading),
                         max_throttle=mt,
                         video_path=out_dir / f"{tr.name}.mp4" if a.video else None, detector=detector)
         d = asdict(r)
@@ -219,7 +231,7 @@ def main() -> None:
         ex = r.extra.get("excursions", [])
         if ex:
             print("   excursions (s m, peak mm past the edge, s):",
-                  " ".join(f"{e['s']:.2f}/{e['peak_mm']:.0f}/{e['dur_s']}" for e in ex[:12]))
+                  " ".join(f"{e['s']:.2f}/{e['peak_mm']:.0f}/{e['dur_s']}" for e in ex))
     ok = sum(1 for r in results if r["valid"] and r["laps"] >= a.laps)
     summary = {"episodes": len(results), "clean_completed": ok, "args": vars(a)}
     print(json.dumps(summary))

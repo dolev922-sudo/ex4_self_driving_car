@@ -67,6 +67,9 @@ function drawChart() {
   g.fillStyle = "#e0a030"; g.fillText("confidence", 130 * devicePixelRatio, 14 * devicePixelRatio);
 }
 
+const TRACK_STATE = { learning: "learning", known: "known", lost: "finding place" };
+const driveLabel = (name) => (name[0].toUpperCase() + name.slice(1)).replace("_", " ");
+
 function render() {
   const s = status;
   $("state").textContent = s.state || "…";
@@ -84,6 +87,13 @@ function render() {
   $("perception").disabled = s.state === "ARMED";
   $("mode-auto").classList.toggle("active", s.mode === "auto");
   $("mode-manual").classList.toggle("active", s.mode === "manual");
+  for (const b of $("drive-modes").children) {
+    b.classList.toggle("active", b.dataset.name === (s.drive_mode || "normal"));
+    b.disabled = s.state === "ARMED";
+  }
+  const map = s.state === "ARMED" ? TRACK_STATE[s.track_state] : null;
+  $("track-state").hidden = !map;
+  $("track-state").textContent = map ? `Track: ${map}` : "";
   $("joy-wrap").classList.toggle("on", s.mode === "manual");
   document.body.classList.toggle("manual", s.mode === "manual");
   if (s.controller && $("controller").value !== s.controller) $("controller").value = s.controller;
@@ -121,6 +131,17 @@ async function init() {
   const s = await (await fetch("/api/status")).json();
   fillSelect($("controller"), s.controllers, (c) => c.replace("_", " "));
   fillSelect($("perception"), s.perception_modes);
+  $("perception").closest("label").hidden = s.perception_modes.length < 2;   // nothing to choose
+  const modes = s.drive_modes || [];
+  $("drive-modes").hidden = modes.length < 2;
+  $("drive-modes").replaceChildren(...(modes.length < 2 ? [] : modes).map((name) => {
+    const b = document.createElement("button");
+    b.dataset.name = name;
+    b.dataset.testid = `drive-${name}`;
+    b.textContent = driveLabel(name);
+    b.onclick = () => post("/api/drive_mode", { name });
+    return b;
+  }));
   status = s; render();
   connect();
   setInterval(drawChart, 200);

@@ -1,4 +1,4 @@
-# Software Requirements Specification (SRS) — v0.1 (draft, Milestone 0)
+# Software Requirements Specification (SRS) — v1.0
 
 Project: **Ex4 — The Amazing Race: Real-time Autonomous Control of RC Cars**
 Authoritative source: `I2SE_Exe4.docx.pdf` (assignment). Items marked *[A]* come

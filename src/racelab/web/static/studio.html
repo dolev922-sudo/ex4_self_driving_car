@@ -4,15 +4,18 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>racelab · Track Studio</title>
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="stylesheet" href="/static/studio.css">
+  <link rel="stylesheet" href="/static/style.css?v=2">
+  <link rel="stylesheet" href="/static/studio.css?v=2">
 </head>
 <body>
   <header>
-    <h1>racelab <span class="muted">Track Studio</span></h1>
-    <span id="feas" class="pill">…</span>
-    <span id="geo" class="pill">…</span>
+    <a class="brand"></a>
+    <h1 class="sr">Track Studio</h1>
     <nav class="nav" data-nav="studio"></nav>
+    <div class="bar-end">
+      <span id="geo" class="pill">…</span>
+      <span id="feas" class="pill">…</span>
+    </div>
   </header>
 
   <main class="studio">
@@ -22,7 +25,7 @@
         Ctrl+Z undo · wheel to zoom, drag empty space to pan. Point 0 (green) is the start line; the arrow is the driving direction.</p>
       <div class="fpv">
         <img id="fpv" alt="Simulated FPV camera view at the selected position">
-        <label class="small">FPV preview at <span id="fpv-s">0.00</span> m
+        <label class="small"><span>FPV preview at <span id="fpv-s">0.00</span> m</span>
           <input id="fpv-pos" type="range" min="0" max="1" step="0.005" value="0"></label>
       </div>
     </section>
@@ -44,7 +47,7 @@
           <label class="small">Family <select id="family"></select></label>
           <label class="small">Seed <input id="seed" type="number" value="0"></label>
         </div>
-        <label class="small">Difficulty <span id="diff-v">0.5</span>
+        <label class="small"><span>Difficulty <span id="diff-v">0.5</span></span>
           <input id="difficulty" type="range" min="0" max="1" step="0.05" value="0.5"></label>
         <div class="row two">
           <label class="check"><input id="cw" type="checkbox"> clockwise</label>
@@ -73,10 +76,11 @@
         <p class="muted small">Defaults are the simulator's PROVISIONAL values. The real car's left lock may be much smaller.</p>
       </details>
 
-      <h2 class="small">Feasibility</h2>
+      <h2>Feasibility</h2>
       <ul id="checks" class="checks"></ul>
+      <details id="passed"><summary id="passed-n"></summary><ul id="checks-ok" class="checks"></ul></details>
 
-      <h2 class="small">Saved tracks</h2>
+      <h2>Saved tracks</h2>
       <div class="row two">
         <button id="save" class="go">Save</button>
         <button id="download">Download JSON</button>
@@ -85,7 +89,7 @@
       <p id="msg" class="small" role="status"></p>
     </aside>
   </main>
-  <script src="/static/studio.js"></script>
-  <script type="module" src="/static/nav.js"></script>
+  <script src="/static/studio.js?v=2"></script>
+  <script type="module" src="/static/nav.js?v=2"></script>
 </body>
 </html>

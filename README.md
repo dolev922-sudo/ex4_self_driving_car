@@ -10,43 +10,59 @@ that drives the car around a printed track, completing as many valid laps as pos
 one complete lap in under 60 s. The track may change, so the system must generalise to
 unseen track shapes, colours and markings.
 
+## Result
+The car drives full autonomous laps on three real tracks, all well under 60 s:
+
+| Track | Lap time | Laps in 60 s |
+|---|---|---|
+| Pink mat, easy layout (Smart Turbo) | ~8.0 s once learnt | 6 |
+| White mat | 18.0–18.8 s | 3 |
+| Pink mat with two U-turns | ~37 s from standing start | 1 (not reliable yet) |
+
+How this was measured, its limits and what failed: **[docs/REPORT.md](docs/REPORT.md)**.
+
 ## Scope
 In scope:
-- Low-latency video acquisition (RTSP) and UDP vehicle control with an independent safety
-  supervisor.
-- Colour-agnostic lane perception (classical, later neural/hybrid) with centerline,
-  Wheel/Speed overlay and per-frame CSV.
-- A simulator resembling the real FPV car and camera, with procedural tracks.
-- Controllers: Pure Pursuit, PID, MPC; optional learned controller (imitation + PPO).
-- Training / tuning mechanisms and reproducible benchmarks (sim and real videos).
-- Race recording (original video, overlay video, CSV `time,frame,wheel,speed`).
-- A simple smartphone-friendly web app (KISS) served by the laptop.
+- Live video from the car (RTSP) and UDP control with an independent safety supervisor.
+- Lane detection without a fixed road colour; yellow centre line, wheel and speed on the video.
+- A simulator that resembles the car and its camera, with generated, drawn and photographed tracks.
+- Controller tuning, training experiments and benchmarks.
+- Race recording: original video, overlay video, CSV `time,frame,wheel,speed`.
+- A simple web app for phone and computer, served by the laptop.
 
-Out of scope: reverse driving, obstacle avoidance, roads without visible boundaries,
-cloud services.
+Out of scope: reverse driving, obstacle avoidance, roads without visible boundaries, cloud services.
 
-## Status
-M1–M7 delivered in software (M1 stand tests done by the owner; physical laps pending) — see
-[`PROJECT_STATUS.md`](PROJECT_STATUS.md).
-
-## Quick start (Windows, project venv)
+## Quick start (Windows)
 ```powershell
 py -3.13 -m venv .venv
 .venv\Scripts\python.exe -m pip install -e .[video,web,dev]
-.venv\Scripts\python.exe -m pytest -q
-.venv\Scripts\python.exe scripts/live_server.py --sim        # web app: http://127.0.0.1:8000 (Live, Dashboard, Tracks, Label)
+.venv\Scripts\python.exe scripts/live_server.py --sim
 ```
-Other tools: `scripts/process_video.py` (recorded video → overlay + CSV),
-`scripts/sim_run.py` / `scripts/sim_drive.py` (simulator), `scripts/benchmark.py`
-(controller tuning + held-out benchmark), `scripts/track_studio.py` (track generator,
-editor, image import, feasibility checks; tracks in [`tracks/`](tracks/README.md), incl. the
-class mat), `scripts/train_segmentation.py` + `scripts/real_frames.py` (M6 road
-segmentation, real-frame annotation and evaluation), `scripts/train_driving.py` (M7 learned
-controller: BC/DAgger + PPO), `scripts/stand_test.py` (car on a stand — only per `docs/HIL_STAND_PROCEDURE.md`).
+Open http://127.0.0.1:8000 and press Start. No car is needed.
+
+## Driving the real car
+Connect the laptop to the car's Wi-Fi, put the car on the track between the lines, keep the area clear, then:
+```powershell
+.venv\Scripts\python.exe scripts/live_server.py --car --i-confirm-safe-environment
+```
+Confirm in the terminal, open http://127.0.0.1:8000, choose Normal, Turbo or Smart Turbo and press Start. **Space = E-STOP.**
+Settings for the other tracks: [configs/profiles/README.md](configs/profiles/README.md).
+Each race is saved in `recordings/races/`. First time with a car: [docs/HIL_STAND_PROCEDURE.md](docs/HIL_STAND_PROCEDURE.md).
+
+## Other tools
+| Command | Purpose |
+|---|---|
+| `scripts/process_video.py <video>` | Overlay and CSV for a recorded video |
+| `scripts/sim_run.py`, `scripts/sim_drive.py` | Simulator: batch runs / by hand |
+| `scripts/benchmark.py` | Tune and compare controllers |
+| `scripts/export_race.py <race id>` | Copy a race for handing in |
+| `scripts/train_driving.py`, `scripts/train_segmentation.py` | Training experiments (not used for driving) |
+| `python -m pytest -q` | All tests |
 
 ## Documents
 | Doc | Content |
 |---|---|
+| [docs/REPORT.md](docs/REPORT.md) | **Results report** |
 | [docs/SRS.md](docs/SRS.md) | Software Requirements Specification |
 | [docs/SIMULATOR_REVIEW.md](docs/SIMULATOR_REVIEW.md) | Simulator technical review |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Architecture, latency strategy, perception approach |

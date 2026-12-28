@@ -23,7 +23,7 @@
   #msg { color:var(--mute); margin-left:auto; }
   .help { color:var(--mute); font-size:12px; line-height:1.5; margin-top:10px; }
   a { color:var(--acc); }
-.nav .pill{padding:2px 10px;border-radius:999px;border:1px solid #2a2e36;color:inherit;text-decoration:none;font-size:13px}.nav .current{background:#3d7eff;border-color:#3d7eff}
+.nav a{padding:2px 10px;border-radius:999px;border:1px solid #2a2e36;color:inherit;text-decoration:none;font-size:13px}.nav .current{background:#3d7eff;border-color:#3d7eff}
 </style>
 </head>
 <body>
@@ -183,6 +183,6 @@ $("saveDone").onclick = () => save("done");
 
 loadList().then(() => { if (frames.length) openFrame(Math.max(0, frames.findIndex(f => f.status !== "done"))); });
 </script>
-  <script type="module" src="/static/nav.js"></script>
+  <script type="module" src="/static/nav.js?v=2"></script>
 </body>
 </html>

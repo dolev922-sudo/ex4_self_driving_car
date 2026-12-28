@@ -1,0 +1,48 @@
+{
+  "name": "draw_drive",
+  "version": 1,
+  "notes": "Draw-and-Drive (docs/EXT_DRAW_AND_DRIVE.md, D-066..D-068). Vehicle = pink_u's measured turning model plus the steering lag and delay fitted from drives, so the simulated preview is not quicker than the real car. Measured on the mats; to be measured again on the floor that is used (E4).",
+  "car": {
+    "steering_center_raw": 108,
+    "throttle_raw_max": 170,
+    "status": "Copied from pink_u: the vehicle model below was measured with these raw values, so they belong together (PROVISIONAL)"
+  },
+  "vehicle": {
+    "wheelbase": 0.0416,
+    "length": 0.0656,
+    "width": 0.0316,
+    "rear_overhang": 0.012,
+    "steer_full_left_deg": 18.0,
+    "steer_full_right_deg": 38.0,
+    "steer_offset_deg": 0.0,
+    "steer_tau": 0.20,
+    "v_max": 1.5,
+    "throttle_dead_zone": 0.4,
+    "throttle_dead_zone_lock": 0.4,
+    "understeer": 30.0,
+    "actuator_latency": 0.12,
+    "status": {
+      "geometry": "VERIFIED-USER (rear_overhang ASSUMPTION)",
+      "turning/understeer": "PROVISIONAL (one speed per side, manual-lap video odometry 2026-12-23)",
+      "steer_tau": "PROVISIONAL (0.20 s fitted from drives, D-061 / D-065)",
+      "actuator_latency": "PROVISIONAL (0.10-0.15 s, D-061 / D-065)",
+      "v_max/dead zones": "PROVISIONAL: local fit around throttle 0.5, not a top speed"
+    }
+  },
+  "draw_drive": {
+    "area_m": [1.5, 0.8],
+    "v_min_mps": 0.12,
+    "v_cap_mps": 0.12,
+    "radius_margin": 1.2,
+    "body_margin_m": 0.02,
+    "start_pos_tol_m": 0.015,
+    "start_heading_tol_deg": 10.0,
+    "min_length_m": 0.10,
+    "accel_mps2": 0.30,
+    "brake_mps2": 0.09,
+    "max_path_error_m": 0.03,
+    "overhead_latency_s": 0.15,
+    "status": "v_min and brake_mps2 PROVISIONAL (D-061, D-065); every other value ASSUMPTION"
+  },
+  "controller": { "name": "path_follower", "params": {}, "gains": {} }
+}

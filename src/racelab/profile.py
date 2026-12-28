@@ -68,6 +68,18 @@ class Profile:
     def max_throttle(self) -> float:
         return float(self.data.get("safety", {}).get("max_throttle", 0.3))
 
+    def surface_stop_s(self) -> float:
+        return float(self.data.get("safety", {}).get("surface_stop_s", 0.0))
+
+    def surface_light_min(self) -> float:
+        return float(self.data.get("safety", {}).get("surface_light_min", 0.0))
+
+    def blind_corner_stop_s(self) -> float:
+        return float(self.data.get("safety", {}).get("blind_corner_stop_s", 0.0))
+
+    def blind_turning_stop_s(self) -> float:
+        return float(self.data.get("safety", {}).get("blind_turning_stop_s", 0.0))
+
     def perception(self) -> dict:
         return copy.deepcopy(self.data.get("perception", {}))
 
@@ -79,6 +91,21 @@ class Profile:
 
     def controller_gains(self) -> dict:
         return dict(self.data["controller"].get("gains", {}))
+
+    def drive_modes(self) -> dict[str, "Profile"]:
+        """Other ways to drive that can be chosen on the Live page (``"drive_modes": {"turbo": <profile>}``).
+        Only the controller parameters and the throttle cap may differ: the rest is fixed at the start."""
+        out = {}
+        for name, path in self.data.get("drive_modes", {}).items():
+            q = Profile.load(path)
+            for part in ("camera", "car", "vehicle", "latency", "perception"):
+                if q.data.get(part) != self.data.get(part):
+                    raise ValueError(f"drive mode {name!r}: '{part}' differs from profile {self.name!r}")
+            a, b = ({k: v for k, v in x.data.get("safety", {}).items() if k != "max_throttle"} for x in (q, self))
+            if a != b or q.controller_name() != self.controller_name() or q.controller_gains() != self.controller_gains():
+                raise ValueError(f"drive mode {name!r}: safety, controller or gains differ from profile {self.name!r}")
+            out[name] = q
+        return out
 
     def effective(self, **overrides) -> dict:
         """The profile plus the command-line overrides actually applied, for the run record."""

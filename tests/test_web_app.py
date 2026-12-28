@@ -118,6 +118,21 @@ def client(tmp_path):
     return TestClient(app), races
 
 
+def test_race_video_keeps_real_time(tmp_path):
+    """The camera does not deliver exactly 20 frames/s: the video must last as long as the race."""
+    av = pytest.importorskip("av")
+    rec = RaceRecorder({"plant": "sim"}, root=tmp_path, queue_size=200)
+    img = np.zeros((90, 160, 3), np.uint8)
+    times = [0.0, 0.04, 0.07, 0.15, 0.40, 1.00, 2.00]
+    for i, t in enumerate(times):
+        rec.add(5.0 + t, i, img, img, {})
+    d = rec.close()
+    for name in ("original", "overlay"):
+        with av.open(str(d / f"{name}.mp4")) as c:
+            got = [f.time for f in c.decode(video=0)]
+        assert got == pytest.approx(times, abs=0.002)
+
+
 def test_dashboard_endpoints(client):
     c, races = client
     assert c.get("/dashboard").status_code == 200
@@ -206,3 +221,64 @@ def test_frozen_ai_and_mpc_refused_on_the_live_path(tmp_path):
     with pytest.raises(RuntimeError, match="frozen"):
         LiveSession(SimPlant(seed=1, oval_track=True), SessionConfig(realtime=False, record=False),
                     controller="mpc")
+
+
+# ---- drive modes: Normal / Turbo (owner, 2026-12-27) ----
+def _turbo_session():
+    from racelab.profile import Profile
+    prof = Profile.load("configs/profiles/race.json")
+    sess = LiveSession(SimPlant(seed=1, oval_track=True),
+                       SessionConfig(realtime=False, record=False, max_throttle=0.7,
+                                     controller_overrides=prof.controller_params()))
+    q = prof.drive_modes()["turbo"]
+    sess.add_drive_modes({"turbo": {"controller_overrides": q.controller_params(), "max_throttle": 0.6, "profile": q.data}})
+    assert list(prof.drive_modes()) == ["turbo", "smart_turbo"]
+    return sess
+
+
+def test_turbo_is_a_choice_and_normal_is_the_start_setting():
+    sess = _turbo_session()
+    with TestClient(create_app(sess)) as c:
+        assert c.get("/api/status").json()["drive_modes"] == ["normal", "turbo"]
+        assert sess.cfg.drive_mode == "normal" and sess.controller.p.turbo_margin_m == 0
+        r = c.post("/api/drive_mode", json={"name": "turbo"})
+        assert r.status_code == 200 and r.json() == {"drive_mode": "turbo", "max_throttle": 0.6}
+        assert sess.controller.p.turbo_margin_m > 0 and sess.supervisor.limits.max_throttle == 0.6
+        assert c.post("/api/drive_mode", json={"name": "normal"}).status_code == 200
+        assert sess.controller.p.turbo_margin_m == 0 and sess.supervisor.limits.max_throttle == 0.7
+        assert c.post("/api/drive_mode", json={"name": "warp"}).status_code == 400
+
+
+def test_smart_turbo_starts_learning_anew_when_chosen():
+    from racelab.profile import Profile
+    sess = _turbo_session()
+    q = Profile.load("configs/profiles/race.json").drive_modes()["smart_turbo"]
+    sess.add_drive_modes({**{k: v for k, v in sess._drive_modes.items() if k != "normal"},
+                          "smart_turbo": {"controller_overrides": q.controller_params(), "max_throttle": 0.6, "profile": q.data}})
+    assert sess.controller.track_state() is None
+    sess.set_drive_mode("smart_turbo")
+    assert sess.controller.track_state() == "learning" and sess.controller.p.turbo_margin_m > 0
+    sess.set_drive_mode("turbo")
+    assert sess.controller.track_state() is None
+
+
+def test_drive_mode_cannot_change_while_armed(monkeypatch):
+    from racelab.safety.supervisor import SafetyState
+    sess = _turbo_session()
+    monkeypatch.setattr(type(sess.supervisor), "state", property(lambda self: SafetyState.ARMED))
+    with pytest.raises(RuntimeError):
+        sess.set_drive_mode("turbo")
+    assert sess.cfg.drive_mode == "normal"
+
+
+def test_turbo_profile_may_only_change_driving(tmp_path):
+    import json
+    from racelab.profile import Profile
+    prof = Profile.load("configs/profiles/race.json")
+    bad = json.loads(json.dumps(prof.drive_modes()["turbo"].data))
+    bad["vehicle"]["wheelbase"] = 0.05
+    f = tmp_path / "bad.json"
+    f.write_text(json.dumps(bad), encoding="utf-8")
+    prof.data["drive_modes"] = {"turbo": str(f)}
+    with pytest.raises(ValueError, match="vehicle"):
+        prof.drive_modes()

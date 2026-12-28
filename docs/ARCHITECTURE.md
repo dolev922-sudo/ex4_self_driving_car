@@ -1,4 +1,7 @@
-# Architecture Proposal (Milestone 0 — awaiting approval)
+# Architecture
+
+Written before the implementation and kept as the design rationale; how the delivered system works is summarised in
+[`REPORT.md`](REPORT.md) §2. Main difference: MPC and the learned parts are experiments, not in the live path (D-047).
 
 ## 1. Guiding constraints
 

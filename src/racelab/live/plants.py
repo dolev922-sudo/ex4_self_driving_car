@@ -89,6 +89,7 @@ class SimPlant:
         pass
 
 
+STEERING_LEFT_RAW_FLOOR = 48   # stand sweep 2026-12-17: raw 56 and below gave no further movement (+-8)
 THROTTLE_RAW_CEILING = 200   # software safety ceiling for --throttle-raw-max (byte range 0-255)
 
 
@@ -102,6 +103,19 @@ def with_steering_center(profile, center_raw: int):
         raise ValueError(f"steering centre must lie strictly between {lo} and {hi}")
     new = tuple((x, int(center_raw)) if x == 0 else (x, y) for x, y in pts)
     return dataclasses.replace(profile, steering=PiecewiseMap(new))
+
+
+def with_steering_left(profile, left_raw: int):
+    """Profile with another raw value for full left (the servo may turn a little past the default end point).
+    Up to 0.9 left nothing changes, so small corrections stay as calibrated."""
+    import dataclasses
+    from racelab.calibration.profile import PiecewiseMap
+    pts = profile.steering.points
+    if not STEERING_LEFT_RAW_FLOOR <= int(left_raw) < profile.steering_center_raw:
+        raise ValueError(f"steering_left_raw must be in [{STEERING_LEFT_RAW_FLOOR}, {profile.steering_center_raw})")
+    keep = ((-0.9, profile.steering(-0.9)),)
+    return dataclasses.replace(profile, steering=PiecewiseMap(((pts[0][0], int(left_raw)),) + keep + tuple(
+        q for q in pts[1:] if q[0] > -0.9)))
 
 
 class CarPlant:
@@ -118,7 +132,8 @@ class CarPlant:
                  backend: str = "pyav", url: str | None = None, bind_ip: str | None = None,
                  target: tuple[str, int] | None = None, period_s: float = 0.05,
                  throttle_raw_max: int | None = None, source_options: dict | None = None,
-                 steering_center_raw: int | None = None, camera_file: str | Path | None = None) -> None:
+                 steering_center_raw: int | None = None, steering_left_raw: int | None = None,
+                 camera_file: str | Path | None = None) -> None:
         import dataclasses
         from racelab.calibration import ActuatorProfile
         from racelab.calibration.profile import PiecewiseMap
@@ -141,6 +156,8 @@ class CarPlant:
                     ((0.0, stop), (1.0, int(throttle_raw_max)))))
             if steering_center_raw is not None:
                 profile = with_steering_center(profile, steering_center_raw)
+            if steering_left_raw is not None:
+                profile = with_steering_left(profile, steering_left_raw)
             self.profile = profile
             heartbeat = HeartbeatSender(command_slot, PacketEncoder(profile), target or DEFAULT_CAR_ADDR,
                                         bind_ip=bind_ip)

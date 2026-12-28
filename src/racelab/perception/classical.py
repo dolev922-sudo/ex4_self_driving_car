@@ -133,6 +133,33 @@ class DetectorParams:
     dash_similar_len: float = 0.0       # linked dashes within this length factor (1.8); 0 = off
     dash_max_bend_deg: float = 50.0
     dash_split: bool = False            # split merged dash blobs (DashParams.split_thresholds)
+    dash_near_close_px: int = 0         # find dashes right in front of the car (DashParams.near_close_px)
+    dash_path_memory: bool = False      # chain start follows the previous path (DashParams.path_memory)
+    dash_trust_frames: int = 0          # > 0: a chain tracked this many frames in a row is used even if
+                                        # the road region disagrees (it leaks where the margin or the
+                                        # infield has the road colour); needs dash_path_memory
+    dash_short_chain: int = 0           # > 0: a chain tracked for dash_trust_frames may have only this
+                                        # many dashes (U-turns) instead of dash_track_min
+    dash_short_conf: float = 0.4        # confidence of such a short chain
+    # > 0: for this many frames after the dash path was used, a frame without it is reported as "no
+    # lane" instead of falling back to the road region: in a U-turn the dashes leave the view for a
+    # moment and the region leaks over the edge line onto a margin of the same colour. The
+    # controller then finishes the turn on its memory.
+    dash_hold_frames: int = 0
+    dash_side_colour: float = 0.0       # drop marks on a surface border (DashParams.side_colour_max)
+    dash_side_light: float = 0.0        # ... by brightness, for a white mat (DashParams.side_light_min)
+    dash_min_contrast: float = 0.0      # > 0: DashParams.min_contrast (link_contrast 0.4 of it): on a white mat faint
+                                        # pencil lines beside the dashes were chained (standing car, 2026-12-24)
+    dash_min_width_m: float = 0.0       # DashParams.min_width_m
+    dash_back_fill: bool = False        # add dashes nearer than the chain's first (DashParams.back_fill)
+    dash_path_memory_m: float = 0.0     # > 0: remember the shape of the dash path and move it with the
+    dash_memory_tol_m: float = 0.0      # > 0: a chain found again must start this close to the remembered path
+                                        # car, up to this distance driven without seeing it (path_memory.py)
+    dash_path_yaw_gain: float = 1.0     # PathMemoryParams.yaw_gain
+    dash_motion_edges: bool = False     # PathMemoryParams.edge_aware (speed measured right on a plain mat)
+    dash_exit_keep: bool = False        # an unconfirmed chain cannot clear that side (DashParams.exit_keep)
+    dash_surface_rel: float = 0.0       # drop marks on another ground (DashParams.surface_rel)
+    dash_exit_frames: int = 0           # no new chain on the other side (DashParams.exit_side_frames)
     dash_min_aspect: float = 2.0        # a dash is elongated ...
     dash_max_angle_deg: float = 35.0    # ... along the road direction
     open_other_k: float = 0.35
@@ -166,6 +193,16 @@ class LaneEstimate:
     # dashed centre line near the car (D-046, dash tracker): (x at z 0.09 m, heading deg + right,
     # dashes in the chain), or None
     centre_line: tuple[float, float, int] | None = None
+    # remembered dash path (N,2) from the car onwards, moved with the car (path_memory.py). It is no
+    # observation: ``valid`` stays False while the line itself is out of view
+    memory_xz: np.ndarray | None = None
+    travel_m: float | None = None        # distance driven so far, measured from the floor
+    turned_rad: float | None = None      # heading change so far (+ = right), measured from the floor
+
+    def controller_extra(self) -> dict:
+        """Optional controller inputs, only those that exist (nothing when the memory is off)."""
+        return {k: v for k, v in (("memory_xz", self.memory_xz), ("travel_m", self.travel_m),
+                                 ("turned_rad", self.turned_rad)) if v is not None}
     # BEV road region for controllers that read it directly (arc controller, D-054):
     # (mask uint8 rows=z cols=x, valid bool same shape, x0, z0, cell) in camera ground metres
     road_grid: tuple | None = None
@@ -189,8 +226,29 @@ class ClassicalLaneDetector:
                                                           similar_len_factor=p.dash_similar_len,
                                                           max_bend_deg=p.dash_max_bend_deg,
                                                           split_thresholds=(1.25, 1.5, 2.0, 2.5, 3.0, 4.0)
-                                                          if p.dash_split else ()))
+                                                          if p.dash_split else (),
+                                                          near_close_px=p.dash_near_close_px,
+                                                          path_memory=p.dash_path_memory,
+                                                          min_chain_tracked=p.dash_short_chain,
+                                                          exit_side_frames=p.dash_exit_frames,
+                                                          exit_keep=p.dash_exit_keep,
+                                                          surface_rel=p.dash_surface_rel,
+                                                          memory_tol_m=p.dash_memory_tol_m,
+                                                          side_colour_max=p.dash_side_colour,
+                                                          side_light_min=p.dash_side_light,
+                                                          back_fill=p.dash_back_fill,
+                                                          min_width_m=p.dash_min_width_m,
+                                                          **({"min_contrast": p.dash_min_contrast,
+                                                              "link_contrast": 0.4 * p.dash_min_contrast}
+                                                             if p.dash_min_contrast > 0 else {})))
+        self._last_chain: list = []
+        self._pmem = None
+        if self.p.dash_path_memory_m > 0:
+            from racelab.perception.path_memory import PathMemory, PathMemoryParams
+            self._pmem = PathMemory(self.cam, PathMemoryParams(
+                max_blind_m=self.p.dash_path_memory_m, yaw_gain=self.p.dash_path_yaw_gain, edge_aware=self.p.dash_motion_edges))
         self._dash_off: float | None = None
+        self._dash_gap = 10 ** 6            # frames since the dash path was last used
         self._dash_t = 0
         self._dash_hits = 0
         self._dash_frames = 0
@@ -258,7 +316,22 @@ class ClassicalLaneDetector:
 
     # ------------------------------------------------------------------ detect
     def detect(self, image_bgr: np.ndarray) -> LaneEstimate:
+        self._last_chain = []
+        if self._pmem is not None:
+            self._pmem.advance(image_bgr)
+            if self._dtrack is not None:
+                P = self._pmem.ahead()
+                self._dtrack.memory = None if P is None else (P, self._pmem.blind_m)
         est = self._detect(image_bgr)
+        if self._pmem is not None:
+            p_first = self._pmem.p.first_frames
+            ch, seen = est.debug.get("dash_track") if est.debug else None, None
+            need = 2 if self._pmem.path is not None else p_first
+            if ch and ch[1] and self._dtrack.tracked >= need and len(self._last_chain) >= 2:
+                seen = np.array([(c.x, c.z) for c in self._last_chain])
+            est.memory_xz = self._pmem.finish(seen)
+            est.travel_m = self._pmem.travel_m
+            est.turned_rad = self._pmem.turned_rad
         m = est.debug.get("mask") if est.debug else None
         if m is not None and getattr(self, "_valid", None) is not None and m.shape == self._valid.shape:
             dark = getattr(self, "_dark", None)
@@ -412,7 +485,7 @@ class ClassicalLaneDetector:
             # no road fit: the dashed line alone can still give the path
             dres0 = self._dtrack.update(image_bgr)
             self._dres_pre = dres0
-            if dres0.path is not None and len(dres0.chain) >= p.dash_track_min:
+            if self._chain_usable(dres0):
                 center_x = np.interp(self.zs, dres0.path[:, 1], dres0.path[:, 0]) \
                     if np.all(np.diff(dres0.path[:, 1]) > 0) else np.full(self.zs.shape, dres0.path[1, 0])
         march = None
@@ -484,7 +557,8 @@ class ClassicalLaneDetector:
         if self._dtrack is not None:
             dres = getattr(self, "_dres_pre", None) or self._dtrack.update(image_bgr)
             self._dres_pre = None
-            if dres.path is not None and len(dres.chain) >= p.dash_track_min:
+            self._last_chain = list(dres.chain)
+            if self._chain_usable(dres):
                 w = self._width or 0.07
                 road_ok = fitted is not None and conf >= p.min_valid_conf
                 agree = True
@@ -493,6 +567,8 @@ class ClassicalLaneDetector:
                     xd = float(np.interp(0.12, dres.path[:, 1], dres.path[:, 0])) \
                         if np.all(np.diff(dres.path[:, 1]) > 0) else float(dres.path[1, 0])
                     agree = abs(xr - xd) <= p.dash_track_agree * w
+                    if p.dash_trust_frames > 0 and self._dtrack.tracked >= p.dash_trust_frames:
+                        agree = True
                 if agree:
                     dash_used = True
                     pts_d, seg, prev = dres.path, [], dres.path[0]
@@ -509,8 +585,14 @@ class ClassicalLaneDetector:
                         if th is None or th[0] != dt_[0] or dt_[1] < th[1]:
                             self._turn_hint = dt_
                     conf = max(conf, dres.confidence)
+                    if len(dres.chain) < p.dash_track_min:
+                        conf = max(conf, p.dash_short_conf)
         if march is not None:
             cxz = march
+        self._dash_gap = 0 if dash_used else self._dash_gap + 1
+        if not dash_used and self._dash_gap <= p.dash_hold_frames:
+            fitted, conf = None, 0.0
+            self._track_conf = 0.0
         u, v = self.cam.ground_to_image(cxz[:, 0], cxz[:, 1], W0, H0)
         c_px = np.stack([u, v], axis=1)
 
@@ -534,6 +616,17 @@ class ClassicalLaneDetector:
                    "trace_px": [] if trace is None else trace.lines_px,
                    "dash_track": None if dres is None else (len(dres.chain), dash_used, dres.turn)},
             turn_hint=self._turn_hint, centre_line=self._centre_line(dres))
+
+    def _chain_usable(self, dres) -> bool:
+        """Enough dashes for a path; a chain tracked over frames may be shorter (dash_short_chain)."""
+        p = self.p
+        if dres.path is None:
+            return False
+        if len(dres.chain) >= p.dash_track_min:
+            return True
+        return (p.dash_short_chain > 0 and p.dash_trust_frames > 0
+                and self._dtrack.tracked >= p.dash_trust_frames
+                and len(dres.chain) >= p.dash_short_chain)
 
     def _march_centre(self, mask: np.ndarray, start: tuple[float, float, float] | None = None,
                       near: np.ndarray | None = None) -> np.ndarray | None:

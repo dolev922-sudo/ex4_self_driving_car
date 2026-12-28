@@ -26,3 +26,7 @@ references/media/*
 
 # Local machine config
 configs/local*.yaml
+
+# Owner calibration data, submission bundle
+*.zip
+/submission/

@@ -51,7 +51,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                 det_params: DetectorParams | None = None, max_throttle: float = 0.5,
                 video_path: str | Path | None = None, s0: float = 0.0,
                 assumed_video_latency: float | None = None, deadline_ms: float = 50.0,
-                detector=None, step_log: list | None = None) -> EpisodeResult:
+                detector=None, step_log: list | None = None, lateral: float | None = None,
+                heading: float | None = None) -> EpisodeResult:
     """One closed-loop episode.
 
     ``assumed_video_latency`` is what the operator measured/configured (default: the sim's
@@ -71,7 +72,7 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
     controller.reset()
     slot: LatestValue = LatestValue()
     sup = SafetySupervisor(slot, SafetyLimits(max_throttle=max_throttle, max_frame_age_s=0.5))
-    obs = env.reset(s0)
+    obs = env.reset(s0, lateral, heading)          # lateral / heading: start off the line (tests of recovery)
     sup.arm(authorized=True, reason="simulation")
     writer = None
     trail, lat, speeds, t_perc, t_ctrl = [], [], [], [], []
@@ -95,7 +96,8 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                                   turn_hint=getattr(est, "turn_hint", None),
                                   centre_line=getattr(est, "centre_line", None),
                                   road_width=getattr(est, "road_width_m", None),
-                                  road_grid=getattr(est, "road_grid", None))
+                                  road_grid=getattr(est, "road_grid", None),
+                                  **(est.controller_extra() if hasattr(est, "controller_extra") else {}))
             t_ctrl.append(time.perf_counter() - t1)
             t_perc.append(t1 - t0)
             if (time.perf_counter() - t0) * 1000 > deadline_ms:
@@ -107,7 +109,7 @@ def run_episode(env: SimEnv, max_time: float = 60.0, stop_on_departure: bool = T
                                  "lat": g.lateral, "status": out.status,
                                  "steer": out.command.steering, "thr": out.command.throttle,
                                  "conf": est.confidence, "valid": est.valid,
-                                 "hint": getattr(est, "turn_hint", None),
+                                 "travel": getattr(est, "travel_m", None), "v_ref": getattr(out, "v_ref", None), "hint": getattr(est, "turn_hint", None),
                                  "cl": getattr(est, "centre_line", None),
                                  "dash": est.debug.get("dash_track")})
             ac = sup.process(out.command, frame_age_s=env.t - obs.t_receive)

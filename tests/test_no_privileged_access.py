@@ -7,7 +7,7 @@ import pytest
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "racelab"
 FORBIDDEN = re.compile(r"simulation\.privileged|simulation\.oracle|ground_truth\(|OracleDriver|GroundTruth")
-GUARDED = ["controllers", "perception", "live", "web", "safety", "hardware", "video"]
+GUARDED = ["controllers", "perception", "live", "web", "safety", "hardware", "video", "drawdrive", "overhead"]
 # Evaluator-side uses (lap counter / display of the simulated plant; never passed to a controller).
 ALLOWED = {("live/plants.py", "def info")}
 

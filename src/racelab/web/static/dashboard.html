@@ -3,17 +3,18 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="theme-color" content="#111418">
+  <meta name="theme-color" content="#14181f">
   <title>racelab · Dashboard</title>
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/style.css?v=2">
 </head>
 <body>
   <header>
-    <h1>racelab <span class="muted">Dashboard</span></h1>
+    <a class="brand"></a>
+    <h1 class="sr">Dashboard</h1>
     <nav class="nav" data-nav="dashboard"></nav>
   </header>
   <main class="dash">
-    <div class="tabs" role="tablist">
+    <div class="tabs segmented" role="tablist">
       <button data-tab="races" role="tab" data-testid="tab-races">Races</button>
       <button data-tab="bench" role="tab" data-testid="tab-bench">Benchmarks</button>
       <button data-tab="models" role="tab" data-testid="tab-models">Models</button>
@@ -26,7 +27,7 @@
           <tbody id="race-rows"></tbody></table>
         <p id="race-empty" class="muted small" hidden>No races recorded yet: start a race on the Live page (a folder is written while the car is ARMED).</p>
       </div>
-      <div id="race-detail" class="card" hidden data-testid="race-detail" style="margin-top:.8rem">
+      <div id="race-detail" class="card" hidden data-testid="race-detail">
         <h3 id="rd-title"></h3>
         <p id="rd-meta" class="small muted"></p>
         <canvas id="rd-chart" class="chart" height="160"></canvas>
@@ -52,7 +53,7 @@
         <div class="card"><h3>Configured</h3><table id="sys-cfg"></table></div></div>
     </section>
   </main>
-  <script type="module" src="/static/nav.js"></script>
-  <script type="module" src="/static/dashboard.js"></script>
+  <script type="module" src="/static/nav.js?v=2"></script>
+  <script type="module" src="/static/dashboard.js?v=2"></script>
 </body>
 </html>

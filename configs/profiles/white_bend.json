@@ -1,0 +1,91 @@
+{
+  "name": "white_bend",
+  "version": 2,
+  "notes": "white_fast plus the bend plan (D-064): steering and speed computed from the measured radius of the bend, speed measured edge-aware. Three laps of 18.0-18.8 s in run 20261224_192121.",
+  "camera": "configs/camera/xk6401_provisional.json",
+  "car": {
+    "steering_center_raw": 108,
+    "throttle_raw_max": 170,
+    "status": "centre 108 drives straight (manual laps 2026-12-22); raw 170 = normalized 1.0"
+  },
+  "vehicle": {
+    "wheelbase": 0.0416,
+    "length": 0.0656,
+    "width": 0.0316,
+    "rear_overhang": 0.012,
+    "steer_full_left_deg": 18.0,
+    "steer_full_right_deg": 38.0,
+    "steer_offset_deg": 0.0,
+    "v_max": 1.5,
+    "throttle_dead_zone": 0.4,
+    "throttle_dead_zone_lock": 0.4,
+    "understeer": 30.0,
+    "actuator_latency": 0.03,
+    "status": {
+      "geometry": "VERIFIED-USER",
+      "turning": "PROVISIONAL (manual-lap VO, lag 0.35 s): full right R_rear 0.069 m at 0.083 m/s (effective 31 deg), full left R_rear 0.187 m at 0.119 m/s (effective 12.5 deg); with K=30 the geometric locks are 38 / 18 deg. Camera scale +-7% (KI-36) -> radii +-7%",
+      "understeer": "PROVISIONAL: K=30 kept from v1; one speed per side cannot separate K from the lock",
+      "v_max/dead zones": "PROVISIONAL: 0.25 m/s at throttle 0.5 with dead zone 0.40 -> v_max 1.5 is a local fit around throttle 0.5, not a top speed"
+    }
+  },
+  "latency": {
+    "video_s": 0.15,
+    "status": "g2g median 0.148 s (PyAV, 2026-12-17), Live page closed"
+  },
+  "safety": {
+    "max_throttle": 0.5,
+    "surface_stop_s": 0.4,
+    "surface_light_min": 0.72
+  },
+  "perception": {
+    "auto_width": true,
+    "road_width_m": null,
+    "params": {
+      "seed_inlier_update": 1,
+      "seed_component": 1,
+      "line_trace": 1,
+      "line_walls": 1,
+      "region_max_z_m": 0.3,
+      "dash_track": 1,
+      "dash_link_dir_weight": 0.85,
+      "dash_similar_len": 0,
+      "dash_max_bend_deg": 40,
+      "dash_split": 1,
+      "dash_near_close_px": 31,
+      "dash_path_memory": 1,
+      "dash_trust_frames": 2,
+      "dash_side_light": 0.68,
+      "dash_back_fill": 1,
+      "dash_path_memory_m": 0.15,
+      "dash_min_contrast": 70,
+      "dash_min_width_m": 0.003,
+      "dash_hold_frames": 1000,
+      "dash_short_chain": 2,
+      "dash_exit_frames": 20,
+      "dash_exit_keep": 1,
+      "dash_motion_edges": 1
+    }
+  },
+  "controller": {
+    "name": "pure_pursuit",
+    "params": {
+      "corner_entry_mps": 0.13,
+      "corner_speed_mps": 0.13,
+      "turn_lookahead_m": 0.2,
+      "chain_trigger_m": 0.0,
+      "hint_hold_s": 0.15,
+      "commit_enable": 0,
+      "chain_side_lock": 1,
+      "v_cap_mps": 0.16,
+      "speed_hold_mps": 0.13,
+      "stall_boost": 0.04,
+      "path_bend_deg": 30.0,
+      "turn_look_along_path": 1,
+      "bend_plan": 1,
+      "bend_v_max_mps": 0.17,
+      "bend_trim_start": -0.03,
+      "bend_trim_start_bend": -0.02
+    },
+    "gains": {}
+  }
+}
