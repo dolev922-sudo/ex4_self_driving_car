@@ -7,7 +7,7 @@ Submission state: start with `README.md` and `docs/REPORT.md`; requirement by re
 - The Live page hides the perception choice while there is only one.
 - Hand-in folder `submission/` (local, not in Git): five real races and the two processed videos.
 - Tests 2026-12-28: 596 pass (578 code + 18 browser). Three browser tests hit their time limits while everything ran in parallel and passed alone.
-- Demo recording (FR-10): owner decided on 2026-12-29 to hand in the best real-car race, `20261227_192905_car`. Open: uploading the videos and linking them (owner).
+- Demo recording (FR-10): owner decided on 2026-12-29 to hand in the best real-car race, `20261227_192905_car`. Videos are on Google Drive, linked in the README (all 49 files checked, public link).
 
 ## ▶ Current work (2026-12-27): extension "Draw-and-Drive", E1 accepted, E3 (simulator) delivered, awaiting owner review
 **Original assignment: achieved (owner-reported, 2026-12-26).** The owner reports several recorded physical laps. This settles the "owner has not confirmed the

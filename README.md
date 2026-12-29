@@ -18,7 +18,7 @@ One full lap in **7.9 s** on the pink mat, driven by the car itself in Smart Tur
 - **6 laps in 60 s, no human help and no safety stop:** 9.2, 8.9, 8.2, 8.1, 7.9 and 7.9 s. The car learns the track in the first two laps, then speeds up.
 - About 16 m driven (estimated from the video). The lane was detected in 99.6 % of the frames.
 - Yellow: the detected centre line. Wheel: 50 % is straight, above 50 % is right. Speed: throttle, 0-100 %.
-- **Demo recording for the submission:** this race, `races/20261227_192905_car/overlay.mp4` (60 s, real car, with the detection drawn on it) in the videos handed in separately.
+- **Demo recording for the submission: [watch the video](https://drive.google.com/file/d/1_GL_Kd7Fmj8Xu2DMxrxnZCdL1eYa0N_D/view)** (this race, 60 s, real car, with the detection drawn on it).
 - Race `20261227_192905_car`, data for every frame: [CSV](docs/media/races/20261227_192905.csv). Lap times are taken from the video (about ±0.3 s).
 
 ## Result
@@ -40,7 +40,7 @@ built from a photo of it. Top: straight; bottom: before a right bend. The simula
 
 ## Race recordings
 CSV files (`time,frame,wheel,speed`, one row per video frame): [docs/media/races](docs/media/races).
-The original and overlay videos are too large for Git and are handed in separately.
+The original and overlay videos of all six races are too large for Git: **[videos on Google Drive](https://drive.google.com/drive/folders/14e8BnKvNtXPw7anIDdMof6Q64QTWgRER?usp=drive_link)**.
 
 ## Scope
 In scope:
