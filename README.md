@@ -33,7 +33,8 @@ The car drives full autonomous laps on three real tracks, all well under 60 s:
 How this was measured, its limits and what failed: **[docs/REPORT.md](docs/REPORT.md)**.
 
 ## Simulator and real car
-The same program reads both: left a frame from the car on the class mat, right our simulator.
+The same program reads both: left the real car on the white mat (race `20261224_192121_car`), right our simulator on the same mat,
+built from a photo of it. Top: straight; bottom: before a right bend. The simulator changes light and colour on purpose.
 
 ![Real car video and simulator with the detected lane centre in yellow](docs/media/real_vs_sim.jpg)
 
