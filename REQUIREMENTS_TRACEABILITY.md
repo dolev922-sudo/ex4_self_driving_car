@@ -14,7 +14,7 @@ Requirement IDs refer to `docs/SRS.md`.
 | FR-07 | To-Do 7: training mechanism & benchmark | `benchmark/` (tuning + 50 unseen tracks), `training/`, `scripts/vehicle_from_video.py`, `scripts/replay_controller.py` | `test_benchmark_live`, `test_perception_ai`, `test_driving_ai` | REPORT §3, §4 (simulation, training), §5 (real videos) | ✅ (95 % target missed: 94 %) |
 | FR-08 | To-Do 8: testing strategy | `docs/TESTING_STRATEGY.md` | — | document + test suite | ✅ |
 | FR-09 | To-Do 9: races recorded (orig, overlay, CSV at original rate) | `live/recorder.py`, `scripts/export_race.py` | `test_web_app`, `test_offline_pipeline` | `docs/media/races/*.csv`; CSV rows = recorded video frames, real frame times; 5-13 % of the camera frames were skipped live (REPORT §7) | ✅ (21.7-23.8 of 25 frames/s) |
-| FR-10 | To-Do 10: recorded class demo | web app + `race.json` | — | recording handed in as the demo: real-car race `20261227_192905_car` (6 laps in 60 s); upload and link: **owner** | 🟨 |
+| FR-10 | To-Do 10: recorded class demo | web app + `race.json` | — | recording handed in as the demo: real-car race `20261227_192905_car` (6 laps in 60 s), video linked in the README | ✅ (a recorded race; where it was filmed is not stated) |
 | FR-11 | To-Do 11: results description | `docs/REPORT.md` | — | report | ✅ |
 | FR-12 | Requirement 2: smartphone web app (KISS) | web app: Live, Tracks, Dashboard; phone layout; token on the LAN | `test_web_app`, `test_e2e_web` (desktop + phone size) | browser tests (sim) | ✅ (not tried on a physical phone with the real car) |
 | FR-13 | Guidelines 1,3,4: autonomous ≥1 lap < 60 s, physical | `race.json`, `white_bend.json`, `pink_u.json` | — | REPORT §1: laps of ~8.0, ~18 and ~37 s | ✅ (judged from the car's video) |

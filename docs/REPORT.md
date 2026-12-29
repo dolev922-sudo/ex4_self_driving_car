@@ -108,7 +108,8 @@ Each race folder holds `original.mp4`, `overlay.mp4`, `race.csv` (`time,frame,wh
 always takes the newest frame and skips one that arrives while it is busy, and only processed frames are recorded: 4.8 % of the camera frames are
 missing in the best race and 5.8–13.2 % in the others (at most 3 in a row), so the recordings hold 21.7–23.8 frames/s. The `frame` column is the
 camera's own frame number, so every gap is visible, and the times are real. A recorded video processed offline (§5) gets a row for every frame.
-The CSV files are in [`media/races`](media/races). Videos are too large for Git and are handed in separately (`scripts/export_race.py`).
+The CSV files are in [`media/races`](media/races). Videos are too large for Git:
+[videos on Google Drive](https://drive.google.com/drive/folders/14e8BnKvNtXPw7anIDdMof6Q64QTWgRER?usp=drive_link) (made with `scripts/export_race.py`).
 
 ## 8. What did not work, and what we learned
 
